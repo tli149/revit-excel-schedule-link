@@ -126,6 +126,36 @@ if (Test-Path -LiteralPath $deployDir) {
     # Existing reparse points are not package-owned and must not be followed.
     [void](Get-SafeTreeFiles -Root $deployDir)
 }
+
+# ---- Prepare the production manifest before copying anything ----
+$template = Join-Path $sourceRoot "ExcelScheduleLink.addin.template"
+if (-not (Test-Path -LiteralPath $template -PathType Leaf)) {
+    throw "The production manifest template is missing from the source package: $template"
+}
+$content = [IO.File]::ReadAllText($template, [Text.Encoding]::UTF8)
+$assemblyPlaceholder = '<Assembly>__ESL_DEPLOY_DIR__\'
+if (-not $content.Contains($assemblyPlaceholder)) {
+    throw "The production manifest template does not contain the required Assembly placeholder: $assemblyPlaceholder"
+}
+$escapedDeployDir = [System.Security.SecurityElement]::Escape($deployDir)
+$content = $content.Replace($assemblyPlaceholder, ('<Assembly>' + $escapedDeployDir + '\'))
+try {
+    $manifestXml = [xml]$content
+}
+catch {
+    throw "The production manifest XML is invalid; no package files were copied. $($_.Exception.Message)"
+}
+$expectedAssemblyPrefix = $deployDir + '\'
+$assemblyElements = @($manifestXml.SelectNodes("//Assembly"))
+if ($assemblyElements.Count -eq 0) {
+    throw "The production manifest contains no Assembly elements."
+}
+foreach ($assemblyElement in $assemblyElements) {
+    if (-not $assemblyElement.InnerText.StartsWith($expectedAssemblyPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "The production manifest Assembly path is outside the deployment folder: $($assemblyElement.InnerText)"
+    }
+}
+
 New-Item -ItemType Directory -Force -Path $deployDir | Out-Null
 
 # ---- Copy the package and remember exactly what was copied ----
@@ -143,13 +173,7 @@ foreach ($sourceFile in $sourceFiles) {
 }
 Write-Host "[install] Copied $($copiedRelativePaths.Count) package file(s) to $deployDir" -ForegroundColor Green
 
-# ---- Generate the production manifest ----
-$template = Join-Path $deployDir "ExcelScheduleLink.addin.template"
-if (-not (Test-Path -LiteralPath $template -PathType Leaf)) {
-    throw "The production manifest template was not copied: $template"
-}
-$content = [IO.File]::ReadAllText($template, [Text.Encoding]::UTF8)
-$content = $content.Replace("__ESL_DEPLOY_DIR__", $deployDir)
+# ---- Write the prepared production manifest ----
 $addinPath = Join-Path $addinsRoot "ExcelScheduleLink.addin"
 New-Item -ItemType Directory -Force -Path $addinsRoot | Out-Null
 [IO.File]::WriteAllText($addinPath, $content, (New-Object Text.UTF8Encoding($true)))

@@ -68,11 +68,7 @@ namespace ExcelScheduleLink.Revit2024.Commands
             // "Apply" inside the dialog: same re-verification and all-or-nothing
             // transaction as the closing path, just without closing. The dialog runs
             // inside this command's Revit API context, so the transaction is valid.
-            // Revit discards every transaction committed during a command that
-            // returns Cancelled or Failed. Once an in-dialog Apply has committed,
-            // the command must therefore end with Succeeded whatever the user
-            // does afterwards; Cancel and Discard only ever drop unapplied edits.
-            bool appliedInDialog = false;
+            // FatalRegenerationBoundary.RunCommand keeps an Apply that has already committed.
             Func<double[], ColumnWidthMode, RowHeightMode, LayoutSourceSnapshot, LayoutApplyResult> applyNow =
                 delegate (double[] feet, ColumnWidthMode policy, RowHeightMode rowPolicy,
                     LayoutSourceSnapshot sourceSnapshot)
@@ -88,15 +84,13 @@ namespace ExcelScheduleLink.Revit2024.Commands
                             }
                             if (!LayoutMutationAuthorization.Authorize(doc, live, sourceSnapshot))
                             {
-                                return LayoutApplyResult.Failed(UserMessages.ReloadCancelled, null);
+                                // LayoutDialog treats null as a declined confirmation: nothing changed
+                                // and nothing is shown, so the dialog stays open for another Apply.
+                                return null;
                             }
                             LayoutApplyResult inDialog = LayoutService.Apply(
                                 doc, live, feet, policy, rowPolicy, null, true,
                                 columnHeadings: columnHeadings);
-                            if (inDialog != null && inDialog.Success)
-                            {
-                                appliedInDialog = true;
-                            }
                             return inDialog;
                         },
                         LayoutApplyResult.RegenerationFailed);
@@ -139,7 +133,7 @@ namespace ExcelScheduleLink.Revit2024.Commands
 
             if (outcome == null || outcome.Action == LayoutDialogAction.Cancelled)
             {
-                return appliedInDialog ? Result.Succeeded : Result.Cancelled;
+                return Result.Cancelled;
             }
 
             bool wantsApply = outcome.Action == LayoutDialogAction.ApplyAndClose
@@ -156,12 +150,12 @@ namespace ExcelScheduleLink.Revit2024.Commands
                 if (problem != null)
                 {
                     TaskDialog.Show(UserMessages.DialogTitle, problem);
-                    return appliedInDialog ? Result.Succeeded : Result.Cancelled; // this apply changed nothing
+                    return Result.Cancelled;
                 }
 
                 if (!LayoutMutationAuthorization.Authorize(doc, fresh, outcome.SourceSnapshot))
                 {
-                    return appliedInDialog ? Result.Succeeded : Result.Cancelled;
+                    return Result.Cancelled;
                 }
 
                 LayoutApplyResult applied = LayoutService.Apply(
@@ -181,9 +175,8 @@ namespace ExcelScheduleLink.Revit2024.Commands
                 TaskDialog.Show(UserMessages.DialogTitle, appliedMessage);
                 if (!applied.Success)
                 {
-                    // Never switch views after a failed apply. Failed would also undo
-                    // an earlier in-dialog Apply, so only use it when nothing was committed.
-                    return appliedInDialog ? Result.Succeeded : Result.Failed;
+                    // Never switch views after a failed apply.
+                    return Result.Failed;
                 }
             }
 

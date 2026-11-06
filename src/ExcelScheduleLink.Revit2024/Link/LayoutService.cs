@@ -61,7 +61,7 @@ namespace ExcelScheduleLink.Revit2024.Link
     internal sealed class BodyColumnWidthSyncException : Exception
     {
         public BodyColumnWidthSyncException()
-            : base("The body column could not be synchronized.")
+            : base(UserMessages.BodyColumnWidthSyncCause)
         {
         }
     }
@@ -457,7 +457,7 @@ namespace ExcelScheduleLink.Revit2024.Link
             }
 
             string scheduleName = schedule.Name;
-            int at = 0;
+            string failedAt = null;
             int? rowsMayHideText = 0;
             RowHeightMode effectiveRowMode = RowHeightMode.UseDefaultHeights;
             ModelMutationResult<bool> mutation = ModelMutation.Run<bool>(
@@ -487,16 +487,18 @@ namespace ExcelScheduleLink.Revit2024.Link
                     if (currentHeader.NumberOfColumns != headerColumns)
                     {
                         throw new InvalidOperationException(
-                            UserMessages.LayoutColumnCountMismatch(
+                            UserMessages.LayoutColumnCountMismatchCause(
                                 headerColumns, currentHeader.NumberOfColumns));
                     }
                     int c0 = currentHeader.FirstColumnNumber;
 
                     // (3)(4) All widths in one transaction; no per-column catch.
-                    for (at = 0; at < headerColumns; at++)
+                    for (int column = 0; column < headerColumns; column++)
                     {
-                        currentHeader.SetColumnWidth(c0 + at, feet[at]);
+                        failedAt = UserMessages.LayoutColumnLabel(column + 1);
+                        currentHeader.SetColumnWidth(c0 + column, feet[column]);
                     }
+                    failedAt = null;
 
                     double headerTotal;
                     if (DebugBodyWidthSyncFailureInjector.ConsumeNextBodyWidthSyncFailure())
@@ -536,7 +538,9 @@ namespace ExcelScheduleLink.Revit2024.Link
                     {
                         info.RowHeightMode = rowModeToSave.Value;
                     }
+                    failedAt = UserMessages.LayoutSettingsLabel;
                     ExcelLinkSchema.SaveV2(schedule, info);
+                    failedAt = null;
                     return true;
                 },
                 new ModelMutationOptions
@@ -561,55 +565,11 @@ namespace ExcelScheduleLink.Revit2024.Link
                     UserMessage = userMessage
                 };
             }
-            if (mutation.Status == ModelMutationStatus.FatalRegeneration)
-            {
-                return LayoutApplyResult.RegenerationFailed();
-            }
-            if (mutation.Status == ModelMutationStatus.NotStarted)
-            {
-                string status = mutation.StartStatus.HasValue
-                    ? mutation.StartStatus.Value.ToString() : string.Empty;
-                return LayoutApplyResult.Failed(
-                    UserMessages.LayoutTransactionNotStarted(status), null);
-            }
-            if (mutation.Status == ModelMutationStatus.StartThrew)
-            {
-                string detail = mutation.Exception == null
-                    ? string.Empty : mutation.Exception.Message;
-                return LayoutApplyResult.Failed(
-                    UserMessages.LayoutTransactionNotStarted(detail), null);
-            }
-            if (mutation.Status == ModelMutationStatus.Aborted)
-            {
-                return LayoutApplyResult.Failed(
-                    UserMessages.LayoutLegacyMigrationFailed(mutation.RollbackVerified), null);
-            }
-            if (mutation.Status == ModelMutationStatus.CommitNotCommitted)
-            {
-                return LayoutApplyResult.Failed(
-                    UserMessages.LayoutCommitNotCompleted(
-                        mutation.CommitStatus.Value.ToString(), mutation.RollbackVerified), null);
-            }
-            if (mutation.Exception is BodyColumnWidthSyncException)
-            {
-                return LayoutApplyResult.Failed(
-                    UserMessages.LayoutBodyWidthSyncFailed(mutation.RollbackVerified), null);
-            }
-            if (mutation.Exception is UnsafeScheduleStyleException)
-            {
-                return LayoutApplyResult.Failed(
-                    UserMessages.LayoutUnsafeStylesAfterRollback(mutation.RollbackVerified), null);
-            }
-
-            Exception exception = mutation.Exception ?? new InvalidOperationException();
-            // (4)(5) Whole transaction reverts: column widths AND any policy changes.
-            // A rollback failure must not mask the original error.
-            string where = at < headerColumns
-                ? UserMessages.LayoutColumnLabel(at + 1)
-                : UserMessages.LayoutSettingsLabel;
-            return LayoutApplyResult.Failed(
-                UserMessages.LayoutApplyFailed(
-                    where, exception.Message, mutation.RollbackVerified), null);
+            ModelMutationFailure failure = ModelMutationFailure.Describe(
+                mutation, ModelMutationOperation.Layout, null, failedAt);
+            return failure.FatalRegeneration
+                ? LayoutApplyResult.RegenerationFailed()
+                : LayoutApplyResult.Failed(failure.Message, null);
         }
 
         /// <summary>

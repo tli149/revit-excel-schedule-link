@@ -845,7 +845,7 @@ namespace ExcelScheduleLink.Revit2024.Commands
 
             string failureMessage = report.Fatal
                 ? UserMessages.RegenerationFailure
-                : UserMessages.ReloadTransactionNotCommitted;
+                : UserMessages.RowFitCalibrationFailed;
             TaskDialog.Show(UserMessages.RowFitCalibrationTitle,
                 failureMessage + "\n\nReport:\n" + path);
             return Result.Failed;

@@ -1,29 +1,10 @@
 using System;
-using System.IO;
 using Xunit;
 
 namespace ExcelScheduleLink.Excel.OpenXml.Tests
 {
     public class DeploymentScriptTests
     {
-        private static string RepositoryRoot
-        {
-            get
-            {
-                DirectoryInfo directory = new DirectoryInfo(AppContext.BaseDirectory);
-                for (int level = 0; level < 5; level++)
-                {
-                    if (directory.Parent == null)
-                    {
-                        throw new InvalidOperationException(
-                            "The test output directory is shallower than expected.");
-                    }
-                    directory = directory.Parent;
-                }
-                return directory.FullName;
-            }
-        }
-
         [Fact]
         public void InstallScriptUsesAnExactCopiedFileListForUnblocking()
         {
@@ -33,6 +14,73 @@ namespace ExcelScheduleLink.Excel.OpenXml.Tests
             Assert.Contains("Unblock-File -LiteralPath $path", script);
             Assert.Contains("$receiptName", script);
             Assert.DoesNotContain("Get-ChildItem -Path $deployDir -Recurse", script);
+        }
+
+        [Fact]
+        public void InstallScriptPreparesAssemblyManifestBeforeCopyingPackage()
+        {
+            string script = ReadScript("scripts", "install-revit2024.ps1");
+
+            Assert.Contains(
+                "Join-Path $sourceRoot \"ExcelScheduleLink.addin.template\"",
+                script);
+            Assert.Contains("<Assembly>__ESL_DEPLOY_DIR__\\", script);
+            Assert.Contains("$content.Replace($assemblyPlaceholder", script);
+            Assert.Contains("SecurityElement]::Escape", script);
+            Assert.Contains("[xml]$content", script);
+            Assert.Contains("SelectNodes(\"//Assembly\")", script);
+            Assert.Contains("StartsWith($expectedAssemblyPrefix", script);
+            Assert.DoesNotContain(
+                "$content.Replace(\"__ESL_DEPLOY_DIR__\",", script);
+            Assert.DoesNotContain("[regex]::Match", script);
+            Assert.DoesNotContain("$unresolvedPlaceholder", script);
+
+            int escapeIndex = script.IndexOf(
+                "SecurityElement]::Escape", StringComparison.Ordinal);
+            int xmlIndex = script.IndexOf(
+                "$manifestXml = [xml]$content", StringComparison.Ordinal);
+            int assemblyCheckIndex = script.IndexOf(
+                "StartsWith($expectedAssemblyPrefix", StringComparison.Ordinal);
+            int deployDirectoryIndex = script.IndexOf(
+                "New-Item -ItemType Directory -Force -Path $deployDir",
+                StringComparison.Ordinal);
+            int copyIndex = script.IndexOf("[IO.File]::Copy", StringComparison.Ordinal);
+            Assert.True(
+                escapeIndex >= 0
+                    && xmlIndex > escapeIndex
+                    && assemblyCheckIndex > xmlIndex
+                    && deployDirectoryIndex > assemblyCheckIndex
+                    && copyIndex > assemblyCheckIndex,
+                "The Assembly manifest must be validated before deployment or copying.");
+        }
+
+        [Fact]
+        public void ProbeDeploymentUsesCheckoutTemplateAndInstalledAssembly()
+        {
+            string script = ReadScript("scripts", "deploy-probe-manifest.ps1");
+
+            Assert.Contains("[string]$AddinsRoot", script);
+            Assert.Contains("$PSScriptRoot", script);
+            Assert.Contains(
+                "src\\ExcelScheduleLink.Revit2024\\ExcelScheduleLink.Probe.addin.template",
+                script);
+            Assert.Contains("ExcelScheduleLink.Revit2024.dll", script);
+            Assert.Contains(
+                "Test-Path -LiteralPath $installedAssembly -PathType Leaf", script);
+            Assert.Contains("GetUnresolvedProviderPathFromPSPath", script);
+            Assert.Contains("<Assembly>__ESL_DEPLOY_DIR__\\", script);
+            Assert.Contains("$content.Replace($assemblyPlaceholder", script);
+            Assert.Contains("SecurityElement]::Escape", script);
+            Assert.Contains("[xml]$content", script);
+            Assert.Contains("SelectNodes(\"//Assembly\")", script);
+            Assert.Contains("StartsWith($expectedAssemblyPrefix", script);
+            Assert.DoesNotContain(
+                "$content.Replace(\"__ESL_DEPLOY_DIR__\",", script);
+            Assert.DoesNotContain("[regex]::Match", script);
+            Assert.DoesNotContain("$unresolvedPlaceholder", script);
+            Assert.DoesNotContain(
+                "Join-Path $deployDir \"ExcelScheduleLink.Probe.addin.template\"", script);
+            Assert.DoesNotContain("N-Dummy", script);
         }
 
         [Fact]
@@ -65,12 +113,7 @@ namespace ExcelScheduleLink.Excel.OpenXml.Tests
 
         private static string ReadScript(params string[] parts)
         {
-            string path = RepositoryRoot;
-            foreach (string part in parts)
-            {
-                path = Path.Combine(path, part);
-            }
-            return File.ReadAllText(path);
+            return RepositoryTestHelper.ReadText(parts);
         }
     }
 }

@@ -52,6 +52,10 @@ distribution is a deliverable, not the canonical source implementation.
 - Workbook parsing happens before opening a Revit transaction.
 - Revit model mutations for one user action are transactional. A failed link,
   reload, render, or layout apply must not leave a partial model change.
+- A production command that committed a transaction must end `Succeeded`,
+  because Revit undoes a command's committed transactions when it returns
+  `Failed` or `Cancelled`. `FatalRegenerationBoundary.RunCommand` owns this.
+  Command bodies return the user's outcome and do not track commits.
 - The shipped extensible-storage schema GUID and field set are frozen. A
   schema change requires a new GUID and an explicit migration.
 - Preserve the established high-DPI behavior: dialogs inherit Revit DPI

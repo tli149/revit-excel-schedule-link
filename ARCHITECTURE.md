@@ -2,7 +2,7 @@
 
 ## 1. Current baseline
 
-The v0.10.0 source baseline is a Revit 2024 add-in. The add-in targets .NET
+The v0.10.1 source baseline is a Revit 2024 add-in. The add-in targets .NET
 Framework 4.8; the reusable Contracts, Excel reader, and Layout libraries target
 .NET Standard 2.0; the unit-test project targets .NET 8. The add-in reads an
 `.xlsx` worksheet, renders the displayed cell text into a Revit `ViewSchedule`,
@@ -67,7 +67,7 @@ The four principal flows are:
 |---|---|
 | Transaction lifecycle, fatal regeneration, and v1-to-v2 link loading | `ModelMutation` and `ModelMutationContext` |
 | Which exceptions are a fatal regeneration; every catch-all around a Revit read filters them out with it | `ModelMutation.IsFatalRegeneration` |
-| What a command, dialog callback or Idling repair does when a fatal regeneration reaches it as an exception, including that production command bodies never set Revit's `message` and `RunCommand` sets it only when the ESL fatal dialog could not be shown and the result is Failed; the lifecycle defers its one fatal message to the next Idling through `ContainInEventHandler` and `ShowDeferredMessage` | `FatalRegenerationBoundary` |
+| What a command, dialog callback or Idling repair does when a fatal regeneration reaches it as an exception, including that production command bodies never set Revit's `message` and `RunCommand` sets it only when the ESL fatal dialog could not be shown and the result is Failed; the lifecycle defers its one fatal message to the next Idling through `ContainInEventHandler` and `ShowDeferredMessage`; and the result every production command returns to Revit: once the command committed a transaction, it returns `Succeeded` because Revit undoes a command's committed transactions when it returns `Failed` or `Cancelled` | `FatalRegenerationBoundary` |
 | Dropping all retained automatic integrity state after any fatal regeneration, without reading a document | `ScheduleIntegritySessionCache`, via `ModelMutation.FatalRegenerationCount` |
 | Targeted reload, fallback, rescan, and final-health sequence, and that a caller shows no workbook reload outcome once the flow dispatched to the fallback (`ScheduleRepairCoordinator.TryFallback` reports it and puts the workbook reason in its offer or refusal details) | `TargetedReloadFlow` |
 | Reload-all loop, counters, details, and per-row results | `ReloadAllFlow` |
@@ -83,6 +83,7 @@ The four principal flows are:
 | Schema-version contract for normalization and storage | `LinkFieldSnapshot` and `ExcelLinkInfo` |
 | Extensible-storage GUIDs and field serialization | `ExcelLinkSchema` |
 | User-facing wording | `UserMessages` |
+| What a failed or refused model change tells the user (cause from the exception message, never its stack trace), and the flags callers need | `ModelMutationFailure`, with wording in `UserMessages` |
 | Reader exception boundary | `OpenXmlExcelReadService` and `ExcelReadException` |
 | Relative-path safety | `RelativePathPolicy` |
 | Stored-workbook path and UNC approval policy | `StoredWorkbookPathPolicy` and `INetworkServerApprovalStore` |
@@ -113,8 +114,9 @@ selected worksheet and selected output window are retained.
 `RawCellReader` owns OOXML cell, merge, width, style, and cached-value reading.
 `CellDisplayFormatter` converts those values into strings close to Excel's
 display, including supported numeric, date/time, percentage, unit-literal,
-leading-zero, and fraction formats. Unsupported formats use the documented
-fallback. CJK-aware measurement is handled later by the Layout library.
+elapsed-time, currency, leading-zero, and fraction formats. Unsupported formats
+use the documented fallback. CJK-aware measurement is handled later by the
+Layout library.
 
 Revit entry points validate selected or stored candidates through `PathResolver`
 and `StoredWorkbookPathPolicy` before `File.Exists`, timestamps, copying, or

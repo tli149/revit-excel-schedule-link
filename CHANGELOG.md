@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.10.1
+
+Fixes:
+
+- A command that changed the model now always finishes as successful, so Revit
+  keeps the change. Before, Revit could undo a change the add-in had already
+  made and reported in three cases:
+  - repairing the existing schedule after choosing **Open the existing
+    schedule** in **Link Excel**;
+  - a reload whose final integrity check was not healthy;
+  - a rebuild from the current table whose final check was not healthy.
+- Number formats with square brackets are now read instead of dropped:
+  - Elapsed-time formats such as `[h]:mm`, `[mm]:ss` and `[ss]` show the total.
+    For example, 36 hours shows `36:00`, not `12:00`.
+  - Currency codes such as `[$¥-411]` keep their symbol, as in `¥1,500`.
+  - Color codes are still ignored.
+  - A format with a condition such as `[>100]`, or with an unknown bracket
+    code, is shown as General.
+- A network server (UNC path) approved for the first time stays approved.
+  Before, **Link Excel** and **Link Manager** wrote back an older copy of the
+  settings when they saved their own settings. That removed the approval, so
+  the add-in asked again.
+- When a model change fails, the message no longer includes the exception type
+  and stack trace; it gives the cause in one line.
+- Failure messages now use the same wording for every action. They say that
+  nothing was changed only when Revit confirmed the rollback.
+- A failed **Column Widths** apply names a column only when the failure
+  happened while setting that column.
+- A workbook copy that fails part-way no longer leaves a partial file in
+  `%TEMP%\ExcelScheduleLink`.
+- Cancelling the workbook confirmation after **Apply** in **Column Widths** no
+  longer shows "Reload was canceled". The dialog stays open, as it already did
+  for the other layout commands.
+- Messages about upgrading legacy links and about worksharing no longer mention
+  an old version number.
+- The installer now writes a valid add-in manifest when the Windows user folder
+  name contains `&`, for example `C:\Users\Tom & Jerry`. Before, Revit could not
+  read the manifest and the add-in did not load. The installer now checks the
+  manifest before copying any file.
+
+For developers:
+
+- `scripts/deploy-probe-manifest.ps1` now works after a normal install. It reads
+  the probe template from the repository checkout, and it is now part of the
+  source tree.
+- The diagnostic workbook copy used by the probe commands also cleans up after a
+  failed copy.
+- One type, `ModelMutationFailure`, now turns a failed or refused model change
+  into the user's message. Static tests keep the calling code from interpreting
+  failure statuses or printing exception stack traces.
+
 ## 0.10.0
 
 Changed:

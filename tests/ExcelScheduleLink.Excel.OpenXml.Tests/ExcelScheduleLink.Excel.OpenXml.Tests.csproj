@@ -19,6 +19,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- UiSettings has no Revit dependency, so the tests compile the same source file. -->
+    <Compile Include="..\..\src\ExcelScheduleLink.Revit2024\UI\UiSettings.cs" Link="Linked\UiSettings.cs" />
+    <!-- LockedFileCopier has no Revit dependency, so the tests compile the same source file. -->
+    <Compile Include="..\..\src\ExcelScheduleLink.Revit2024\Probing\LockedFileCopier.cs" Link="Linked\LockedFileCopier.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- This fixture contains intentional CJK test data and is kept verbatim. -->
     <Content Include="..\..\testdata\Step0_TestBook.xlsx" Link="TestData\Step0_TestBook.xlsx" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\testdata\v0.9.1_BuiltinDateFormats.xlsx" Link="TestData\v0.9.1_BuiltinDateFormats.xlsx" CopyToOutputDirectory="PreserveNewest" />

@@ -1,6 +1,6 @@
 # Excel Schedule Link — User Guide
 
-> **Pilot release (0.10.0), Revit 2024 only.** Try it on a copy of a project
+> **Pilot release (0.10.1), Revit 2024 only.** Try it on a copy of a project
 > first, keep backups, and check the result before you save or sync. See
 > [Before you start](#before-you-start).
 
@@ -72,11 +72,12 @@ schedules.
 |---|---|
 | Values, including formula results | Yes — the value Excel last saved (formulas are not recalculated) |
 | Number formats: whole numbers, decimals, thousands separators, %, dates, times, leading zeros | Yes |
-| Units inside custom formats (`12.3 A`, `12.35 kVA`, `1234 CFM`) and `$` prefixes | Yes |
+| Units inside custom formats (`12.3 A`, `12.35 kVA`, `1234 CFM`) and currency symbols in custom number formats (including `$` prefixes) | Yes; built-in currency/accounting formats are plain values; negative numbers use a leading minus sign, not parentheses |
 | Fractions (`1 1/2`, `2 7/10`) | Yes, up to three-digit denominators |
 | Merged cells | Yes |
 | Column widths | Calculated from Excel and displayed text for a new link; adjust them in Column Widths or Revit |
-| Scientific notation, elapsed time like `[h]:mm`, dates mixed with quoted text | Shown as plain values for now |
+| Elapsed time (`[h]:mm`, `[h]:mm:ss`, `[mm]:ss`) | Yes; negative durations are shown as plain values |
+| Scientific notation, conditional formats such as `[>=100]`, dates mixed with quoted text | Shown as plain values |
 | Fonts, colors, borders, Excel row heights, images, charts | No — see [Styling the table](#styling-the-table) |
 
 Excel row heights are not copied. When **Fit rows to text on reload** is selected,

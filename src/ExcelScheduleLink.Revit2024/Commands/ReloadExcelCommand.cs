@@ -80,7 +80,7 @@ namespace ExcelScheduleLink.Revit2024.Commands
                 case ReloadResultKind.ReadFailed:
                     TargetedReloadFlow.ShowReloadOutcome(
                         flow, UserMessages.DialogTitle);
-                    return Result.Cancelled; // nothing changed, or TryFallback reported
+                    return Result.Cancelled; // a fallback rebuild may have committed; the boundary keeps it
 
                 case ReloadResultKind.ConfirmationRequired:
                 case ReloadResultKind.Cancelled:

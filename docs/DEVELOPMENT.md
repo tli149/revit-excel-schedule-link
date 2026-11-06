@@ -135,6 +135,9 @@ it is empty. Per-user UI preferences and approved network servers are kept.
 QA and probe command classes are compiled into the Revit DLL so the same code
 can be exercised by maintainers. They are not registered by the production
 manifest, and the probe manifest and payload are not shipped to end users.
+Maintainers register the probe commands by running
+`scripts/deploy-probe-manifest.ps1` from a repository checkout after installing
+the add-in. To remove them, delete `ExcelScheduleLink.Probe.addin`.
 
 ## Release behavior and evidence boundaries
 

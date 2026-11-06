@@ -118,8 +118,16 @@ namespace ExcelScheduleLink.Revit2024.Link
                     throw new RegenerationFailureProbeException();
                 }
 
+                bool reportAffected =
+                    DebugStyleIntegrityFailureInjector.ConsumeAffectedScan();
                 result = ScanInOpenTransaction(
                     doc, schedule, false, remainingAutomaticCellBudget);
+                if (reportAffected)
+                {
+                    result.State = StyleIntegrityState.Affected;
+                    result.ReasonCode = StyleIntegrityReasonCode.StylelessCellDetected;
+                    result.FirstReadError = "Probe: this scan was reported as Affected.";
+                }
                 result.ReadTransactionStartStatus = startStatus.ToString();
                 return result;
             }

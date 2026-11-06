@@ -8,7 +8,7 @@ view and update it with one click when the workbook changes.
 
 ![An Excel worksheet and the same table as a Revit 2024 schedule view](docs/images/excel-to-revit.png)
 
-> **Status: Pilot (0.10.0).** Works with **Autodesk Revit 2024 only**. Try it on
+> **Status: Pilot (0.10.1).** Works with **Autodesk Revit 2024 only**. Try it on
 > a copy of a project first, keep backups, and check results before you save or
 > sync. This is a personal project maintained in spare time; there is no
 > guaranteed support.
@@ -23,7 +23,7 @@ view and update it with one click when the workbook changes.
   in place. Sheet placements stay where they are.
 - **Keeps Excel's look for numbers** — you keep thousands separators,
   percentages, dates, leading zeros, units like `12.3 A` or `1234 CFM`,
-  fractions, and merged cells.
+  fractions, currency symbols, elapsed hours, and merged cells.
 - **Column Widths and row heights** — use Fit Content, Distribute Evenly, Restore
   Excel Widths, Fit to Total, or enter exact widths in project units. With **Fit
   rows to text on reload**, the add-in sets header-row heights on Link, Reload,
@@ -57,7 +57,7 @@ calculations in Excel and need them on Revit sheets.
 ## Install
 
 1. Go to **[Releases](../../releases)** and download
-   `ExcelScheduleLink_v0.10.0.zip` from **Assets**. The green **Code → Download ZIP**
+   `ExcelScheduleLink_v0.10.1.zip` from **Assets**. The green **Code → Download ZIP**
    button gives you the source code, not the add-in.
 2. Right-click the ZIP → **Properties** → tick **Unblock** → **OK**.
 3. Extract it and run `scripts\install-revit2024.ps1` (right-click → **Run

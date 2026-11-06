@@ -6,8 +6,8 @@
   NOT part of the production deployment and are intentionally kept separate from
   the production manifest. Install this manifest only for debugging/verification.
 
-  Replace __ESL_DEPLOY_DIR__ with the absolute DLL folder path (it points at the
-  same ExcelScheduleLink.Revit2024.dll as the production manifest) and save as
+  Replace __ESL_DEPLOY_DIR__ with the absolute DLL folder path, XML-escape the
+  path (for example, `&` becomes `&amp;`), and save as
   %AppData%\Autodesk\Revit\Addins\2024\ExcelScheduleLink.Probe.addin.
 
   Historical probe labels may be Japanese; the current diagnostic probes below
@@ -241,6 +241,17 @@
     <FullClassName>ExcelScheduleLink.Revit2024.Commands.ProbeFailRolledBackReadCommand</FullClassName>
     <Text>ESL Probe: Break Rolled-Back Read</Text>
     <Description>Arms the same one-shot private regeneration-failure marker at the next or the second rolled-back style read, outside any model mutation, so the fatal reaches the command or dialog boundary as an exception. Close the model without saving after the fatal message.</Description>
+    <VisibilityMode>AlwaysVisible</VisibilityMode>
+    <VendorId>ESL0</VendorId>
+    <VendorDescription>ExcelScheduleLink Probe</VendorDescription>
+  </AddIn>
+  <AddIn Type="Command">
+    <Name>ESL Probe Report Scan as Affected</Name>
+    <Assembly>__ESL_DEPLOY_DIR__\ExcelScheduleLink.Revit2024.dll</Assembly>
+    <AddInId>f00c3425-f0d0-4f43-9749-e5a3aa096329</AddInId>
+    <FullClassName>ExcelScheduleLink.Revit2024.Commands.ProbeReportAffectedScanCommand</FullClassName>
+    <Text>ESL Probe: Report Scan as Affected</Text>
+    <Description>Arms a one-shot probe-manifest-only hook to report a selected rolled-back style scan as Affected without changing the model.</Description>
     <VisibilityMode>AlwaysVisible</VisibilityMode>
     <VendorId>ESL0</VendorId>
     <VendorDescription>ExcelScheduleLink Probe</VendorDescription>

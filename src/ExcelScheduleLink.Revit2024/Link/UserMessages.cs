@@ -104,28 +104,142 @@ namespace ExcelScheduleLink.Revit2024.Link
             "Revit reported a regeneration failure. The change was abandoned.\n\n"
             + "Close this model without saving, then reopen it before continuing.";
 
-        public static string LinkFailedRolledBack(string detail, bool rollbackVerified)
+        public const string BodyColumnWidthSyncCause =
+            "Revit could not match the schedule's body column to the table width.";
+
+        public const string UnsafeStyleValidationCause =
+            "The rendered schedule failed style-integrity validation.";
+
+        public const string RowFitCalibrationFailed =
+            "The calibration transaction did not complete.";
+
+        public static string RolledBack(bool rollbackVerified)
         {
-            return "Failed to create the linked schedule. "
-                + (rollbackVerified
-                    ? "The whole transaction was rolled back; nothing was changed in the Revit model."
-                    : RollbackCompletionNotVerified)
-                + "\n\n" + detail;
+            return rollbackVerified
+                ? "The whole transaction was rolled back; nothing was changed in the Revit model."
+                : RollbackCompletionNotVerified;
         }
 
-        public static string LinkUnsafeStyleValidationFailed(bool rollbackVerified)
+        public static string MutationHeader(
+            ModelMutationOperation operation, string failedAt)
         {
-            return "The linked schedule was not created because Revit did not initialize every cell style safely.\n\n"
-                + (rollbackVerified
-                    ? "The whole transaction was rolled back; nothing was changed in the Revit model."
-                    : RollbackCompletionNotVerified)
-                + " Try again, and contact support if the check continues to fail.";
+            switch (operation)
+            {
+                case ModelMutationOperation.Link:
+                    return "Failed to create the linked schedule.";
+                case ModelMutationOperation.Reload:
+                    return "Reload failed.";
+                case ModelMutationOperation.Repair:
+                    return FallbackSnapshotFailedInstruction;
+                case ModelMutationOperation.Layout:
+                    return string.IsNullOrEmpty(failedAt)
+                        ? "Setting column widths failed."
+                        : "Setting column widths failed at " + failedAt + ".";
+                default:
+                    throw new ArgumentOutOfRangeException("operation");
+            }
         }
 
-        public static string LinkTransactionNotStarted(string status)
+        public static string MutationRolledBackFailure(
+            ModelMutationOperation operation, string cause,
+            bool rollbackVerified, string failedAt)
         {
-            return "Revit did not allow starting the link transaction (status: "
-                + status + "). No model changes were attempted.";
+            return AppendMutationCause(
+                MutationHeader(operation, failedAt) + " "
+                    + RolledBack(rollbackVerified), cause);
+        }
+
+        public static string MutationStartWithoutModelChanges(
+            ModelMutationOperation operation, string status, string cause)
+        {
+            return AppendMutationCause(
+                StartTransactionNotAllowed(operation, status)
+                    + ". No model changes were attempted.", cause);
+        }
+
+        public static string MutationStartWithRollback(
+            ModelMutationOperation operation, string status,
+            bool rollbackVerified, string cause)
+        {
+            return AppendMutationCause(
+                MutationHeader(operation, null) + " "
+                    + RolledBack(rollbackVerified) + "\n\n"
+                    + StartTransactionNotAllowed(operation, status) + ".", cause);
+        }
+
+        public static string MutationCommitNotCompleted(
+            ModelMutationOperation operation, string status,
+            bool rollbackVerified, string failedAt)
+        {
+            return MutationHeader(operation, failedAt) + " "
+                + RolledBack(rollbackVerified) + "\n\n"
+                + "Revit did not commit the " + MutationTransactionNoun(operation)
+                + " transaction (status: " + status + ").";
+        }
+
+        public static string MutationUnsafeStyles(
+            ModelMutationOperation operation, string scheduleName,
+            bool rollbackVerified)
+        {
+            switch (operation)
+            {
+                case ModelMutationOperation.Link:
+                    return "Creating the linked schedule failed because Revit did not initialize every cell style safely.\n\n"
+                        + RolledBack(rollbackVerified)
+                        + " Try again, and contact support if the check continues to fail.";
+                case ModelMutationOperation.Reload:
+                    return "Rendering " + (scheduleName ?? string.Empty)
+                        + " produced an unsafe or unverifiable cell style.\n\n"
+                        + (rollbackVerified
+                            ? "The whole transaction was rolled back; the attempted change was not saved."
+                            : RollbackCompletionNotVerified)
+                        + " This schedule may still be unsafe to open. Run Check and repair.";
+                case ModelMutationOperation.Repair:
+                    return MutationRolledBackFailure(
+                        operation, UnsafeStyleValidationCause, rollbackVerified, null);
+                case ModelMutationOperation.Layout:
+                    return "Applying the column widths failed because this schedule has unsafe or unverifiable cell styles.\n\n"
+                        + RolledBack(rollbackVerified)
+                        + " Run Check and repair first.";
+                default:
+                    throw new ArgumentOutOfRangeException("operation");
+            }
+        }
+
+        private static string StartTransactionNotAllowed(
+            ModelMutationOperation operation, string status)
+        {
+            string text = "Revit did not allow starting the "
+                + MutationTransactionNoun(operation) + " transaction";
+            if (!string.IsNullOrEmpty(status))
+            {
+                text += " (status: " + status + ")";
+            }
+            return text;
+        }
+
+        private static string MutationTransactionNoun(
+            ModelMutationOperation operation)
+        {
+            switch (operation)
+            {
+                case ModelMutationOperation.Link:
+                    return "link";
+                case ModelMutationOperation.Reload:
+                    return "reload";
+                case ModelMutationOperation.Repair:
+                    return "repair";
+                case ModelMutationOperation.Layout:
+                    return "layout";
+                default:
+                    throw new ArgumentOutOfRangeException("operation");
+            }
+        }
+
+        private static string AppendMutationCause(string text, string cause)
+        {
+            return string.IsNullOrEmpty(cause)
+                ? text : text + "\n\n" + cause;
         }
 
         public static string LinkSucceeded(string scheduleName, int rows, int columns)
@@ -254,21 +368,8 @@ namespace ExcelScheduleLink.Revit2024.Link
                 + "\n\nNo reload transaction was started; the Revit model was not touched.";
         }
 
-        public static string ReloadFailedRolledBack(string detail, bool rollbackVerified)
-        {
-            return "Reload failed. "
-                + (rollbackVerified
-                    ? "The whole transaction was rolled back; nothing was changed in the Revit model."
-                    : RollbackCompletionNotVerified)
-                + "\n\n" + detail;
-        }
-
         public const string ReloadSourceIdentityUnavailable =
             "The workbook fingerprint was unavailable.";
-        public const string ReloadTransactionNotStarted =
-            "Revit did not allow starting the reload transaction; no model changes were attempted.";
-        public const string ReloadTransactionNotCommitted =
-            "Revit did not commit the reload transaction.";
 
         public const string ReloadChangedInstruction =
             "The workbook contents changed since the last accepted load.";
@@ -301,8 +402,9 @@ namespace ExcelScheduleLink.Revit2024.Link
         public static string ReloadUnknownContent(
             string resolvedPath, string creator, bool isLegacy, bool strong)
         {
-            string text = "It was stored by an older ExcelScheduleLink version. v0.9.1 cannot determine "
-                + "whether \"" + (resolvedPath ?? string.Empty) + "\" is the workbook originally used by \""
+            string text = "It was stored by an older ExcelScheduleLink version, which did not record "
+                + "which workbook it used. There is no way to confirm that \""
+                + (resolvedPath ?? string.Empty) + "\" is the workbook originally used by \""
                 + DisplayCreator(creator) + "\". Continuing establishes these bytes as the first accepted "
                 + "baseline";
             if (isLegacy)
@@ -503,22 +605,12 @@ namespace ExcelScheduleLink.Revit2024.Link
         public static string FallbackSnapshotFailureContent(bool rollbackVerified)
         {
             return "Excel Schedule Link could not read all text and layout data needed to preserve the table. "
-                + (rollbackVerified
-                    ? "The whole transaction was rolled back; nothing was changed in the Revit model."
-                    : RollbackCompletionNotVerified)
+                + RolledBack(rollbackVerified)
                 + " Do not open this schedule view.";
         }
         public const string FallbackPostRepairFailed =
             "The repair transaction completed, but the post-repair style check was not healthy. "
             + "The schedule was not opened. Run Check and repair again.";
-        public static string FallbackRebuildFailed(string detail, bool rollbackVerified)
-        {
-            return FallbackSnapshotFailedInstruction + "\n\n"
-                + (rollbackVerified
-                    ? "The whole transaction was rolled back; nothing was changed in the Revit model."
-                    : RollbackCompletionNotVerified)
-                + (string.IsNullOrEmpty(detail) ? string.Empty : "\n\n" + detail);
-        }
 
         public static string RepairDeclined(string scheduleName)
         {
@@ -601,28 +693,17 @@ namespace ExcelScheduleLink.Revit2024.Link
             return text;
         }
 
-        public static string ReloadUnsafeStyleValidationFailed(
-            string scheduleName, bool rollbackVerified)
-        {
-            return "Rendering " + (scheduleName ?? string.Empty)
-                + " produced an unsafe or unverifiable cell style.\n\n"
-                + (rollbackVerified
-                    ? "The whole transaction was rolled back; the attempted change was not saved."
-                    : RollbackCompletionNotVerified)
-                + " This schedule may still be unsafe to open. Run Check and repair.";
-        }
-
         public const string LegacyMigrationInstruction =
             "This link uses legacy ExcelScheduleLink storage.";
         public static string LegacyMigrationContent(string scheduleName)
         {
             return "The link on \"" + (scheduleName ?? string.Empty) + "\" was stored by an older "
-                + "ExcelScheduleLink version. Continuing upgrades it to protected v0.9.1 storage. "
+                + "ExcelScheduleLink version. Continuing upgrades it to the current protected storage. "
                 + "Older add-in versions will no longer manage this link.";
         }
         public const string LegacyMigrationContinue = "Upgrade this link and continue";
         public const string LegacyMigrationContinueHint =
-            "Replace the v1 entity with v2 in the same transaction as this action.";
+            "The upgrade is saved together with this action.";
         public const string LegacyLinkUpgradeFailed =
             "The legacy link could not be upgraded.";
         public const string LegacyLinkUpgradeFailedToSchemaV2 =
@@ -635,10 +716,6 @@ namespace ExcelScheduleLink.Revit2024.Link
             "The linked schedule was not available.";
         public const string LinkStorageUnavailable =
             "The link storage was unavailable.";
-        public const string LinkTransactionDidNotCommit =
-            "The link transaction did not commit.";
-        public const string RepairTransactionNotStarted =
-            "Revit did not allow starting the repair transaction.";
         public const string RepairDocumentNotModifiableAfterStart =
             "The document was not modifiable after the repair transaction started.";
 
@@ -648,7 +725,7 @@ namespace ExcelScheduleLink.Revit2024.Link
             string resolvedPath, string creator, bool isLegacy, bool strong)
         {
             string text = "The widths were read from \"" + (resolvedPath ?? string.Empty)
-                + "\". v0.9.1 cannot establish which workbook this existing link originally used. "
+                + "\". This existing link has no record of which workbook it originally used. "
                 + "Continuing applies these widths";
             if (isLegacy)
             {
@@ -692,10 +769,10 @@ namespace ExcelScheduleLink.Revit2024.Link
         public const string WorksharingAdvisoryInstruction =
             "Changes to this Excel-linked schedule are shared with everyone.";
         public const string WorksharingAdvisoryContent =
-            "Two-machine verification confirmed that the same source path can point to different workbook "
-            + "bytes on different computers, and that reload can replace manual Revit column widths. "
-            + "v0.9.1 checks workbook bytes before reload and may require confirmation. Use a genuinely "
-            + "shared absolute workbook path. Reload all skips links that need an identity decision.";
+            "The same source path can point to different workbook files on different computers, and a reload "
+            + "can replace column widths set by hand in Revit. ExcelScheduleLink checks the workbook bytes "
+            + "before each reload and may ask for confirmation. Use an absolute workbook path that every "
+            + "computer resolves to the same shared file. Reload all skips links that need an identity decision.";
         public const string WorksharingAdvisorySentence =
             "Worksharing note: the same source path may resolve to different bytes on another computer, "
             + "and Reload all skips links that need an identity decision.";
@@ -885,14 +962,6 @@ namespace ExcelScheduleLink.Revit2024.Link
         public const string LayoutLegacyMigrationRequired =
             "This legacy link must be upgraded before its layout can be changed.";
 
-        public static string LayoutLegacyMigrationFailed(bool rollbackVerified)
-        {
-            return LayoutLegacyMigrationRequired + " "
-                + (rollbackVerified
-                    ? "The whole change was rolled back; nothing was changed in the Revit model."
-                    : RollbackCompletionNotVerified);
-        }
-
         public const string LayoutInvalidTarget =
             "The target schedule is not valid, or it does not belong to the active document. "
             + "No layout transaction was started.";
@@ -922,43 +991,16 @@ namespace ExcelScheduleLink.Revit2024.Link
                 + (string.IsNullOrEmpty(detail) ? RollbackCompletionNotVerified : detail);
         }
 
-        public static string LayoutUnsafeStylesAfterRollback(bool rollbackVerified)
-        {
-            return "The column widths were not changed because this schedule has unsafe or unverifiable cell styles.\n\n"
-                + (rollbackVerified
-                    ? "The whole change was rolled back; nothing was changed in the Revit model."
-                    : RollbackCompletionNotVerified)
-                + " Run Check and repair first.";
-        }
-
-        public static string LayoutBodyWidthSyncFailed(bool rollbackVerified)
-        {
-            return "The column widths could not be applied because Revit could not match the schedule's body column to the table width.\n\n"
-                + (rollbackVerified
-                    ? "The whole change was rolled back; nothing was changed in the Revit model."
-                    : RollbackCompletionNotVerified);
-        }
-
         public static string LayoutColumnCountMismatch(int supplied, int actual)
         {
+            return LayoutColumnCountMismatchCause(supplied, actual)
+                + " No layout transaction was started.";
+        }
+
+        public static string LayoutColumnCountMismatchCause(int supplied, int actual)
+        {
             return "The number of column widths (" + supplied + ") does not match the schedule's "
-                + actual + " columns. The schedule may have been reloaded meanwhile. "
-                + "No layout transaction was started.";
-        }
-
-        public static string LayoutTransactionNotStarted(string status)
-        {
-            return "Revit did not allow starting a transaction (status: " + status
-                + "). No model changes were attempted.";
-        }
-
-        public static string LayoutCommitNotCompleted(string status, bool rollbackVerified)
-        {
-            return "The column widths could not be committed (transaction status: " + status
-                + "). "
-                + (rollbackVerified
-                    ? "The change was rolled back; nothing was changed in the Revit model."
-                    : RollbackCompletionNotVerified);
+                + actual + " columns. The schedule may have been reloaded meanwhile.";
         }
 
         // ---- Column Widths dialog ----
@@ -1234,16 +1276,6 @@ namespace ExcelScheduleLink.Revit2024.Link
             return "The linked worksheet now has " + worksheetColumns + " columns, but this schedule "
                 + "has " + scheduleColumns + ". Run Reload Link first so the table matches the "
                 + "worksheet, then restore the widths. No layout transaction was started.";
-        }
-
-        public static string LayoutApplyFailed(
-            string where, string detail, bool rollbackVerified)
-        {
-            return "Setting column widths failed at " + where + ". "
-                + (rollbackVerified
-                    ? "The whole change was rolled back; nothing was changed in the Revit model."
-                    : RollbackCompletionNotVerified)
-                + "\n\n" + detail;
         }
 
         public static string LayoutApplied(string scheduleName, int columns)

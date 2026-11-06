@@ -241,29 +241,6 @@ namespace ExcelScheduleLink.Revit2024.Link
                         return render;
                     });
 
-            if (mutation.Status == ModelMutationStatus.FatalRegeneration)
-            {
-                outcome.RollbackVerified = mutation.RollbackVerified;
-                outcome.Kind = ReloadResultKind.RegenerationFailed;
-                outcome.Detail = UserMessages.RegenerationFailure;
-                return outcome;
-            }
-
-            if (mutation.Status == ModelMutationStatus.NotStarted)
-            {
-                outcome.Kind = ReloadResultKind.RenderFailed;
-                ScheduleIntegrityFlowDecisions.ReloadFailureTransactionObservation
-                    observation = ObserveReloadFailure(
-                        mutation.TransactionStarted, mutation.StartStatus);
-                outcome.Detail = ScheduleIntegrityFlowDecisions
-                    .MayQueryOwnershipAfterReloadFailure(observation)
-                    ? UserMessages.ReloadTransactionNotStarted
-                    : UserMessages.ReloadFailedRolledBack(
-                        UserMessages.ReloadTransactionNotStarted, false);
-                ApplyOwnershipFailureDetail(doc, schedule, outcome, observation);
-                return outcome;
-            }
-
             if (mutation.Status == ModelMutationStatus.Committed)
             {
                 HeaderTableRenderer.RenderResult render = mutation.Value;
@@ -280,70 +257,19 @@ namespace ExcelScheduleLink.Revit2024.Link
                 return outcome;
             }
 
-            outcome.RollbackVerified = mutation.RollbackVerified;
-            outcome.Kind = ReloadResultKind.RenderFailed;
-            if (mutation.Status == ModelMutationStatus.StartThrew)
+            ModelMutationFailure failure = ModelMutationFailure.Describe(
+                mutation, ModelMutationOperation.Reload, outcome.ScheduleName);
+            outcome.RollbackVerified = failure.RollbackVerified;
+            outcome.Kind = failure.FatalRegeneration
+                ? ReloadResultKind.RegenerationFailed
+                : ReloadResultKind.RenderFailed;
+            outcome.Detail = failure.Message;
+            if (!failure.FatalRegeneration)
             {
-                Exception exception = mutation.Exception ?? new InvalidOperationException();
-                outcome.Detail = UserMessages.ReloadFailedRolledBack(
-                    exception.ToString(), outcome.RollbackVerified);
+                ApplyOwnershipFailureDetail(
+                    doc, schedule, outcome, failure.Observation);
             }
-            else if (mutation.Status == ModelMutationStatus.CommitNotCommitted)
-            {
-                outcome.Detail = UserMessages.ReloadFailedRolledBack(
-                    UserMessages.ReloadTransactionNotCommitted,
-                    outcome.RollbackVerified);
-            }
-            else if (mutation.Exception is UnsafeScheduleStyleException)
-            {
-                outcome.Detail = UserMessages.ReloadUnsafeStyleValidationFailed(
-                    outcome.ScheduleName, outcome.RollbackVerified);
-            }
-            else
-            {
-                Exception exception = mutation.Exception;
-                string detail = mutation.Status == ModelMutationStatus.Aborted
-                    ? mutation.AbortReason
-                    : exception == null ? string.Empty : exception.ToString();
-                outcome.Detail = UserMessages.ReloadFailedRolledBack(
-                    detail, outcome.RollbackVerified);
-            }
-
-            ApplyOwnershipFailureDetail(
-                doc, schedule, outcome,
-                ObserveReloadFailure(mutation.TransactionStarted, mutation.RollbackStatus));
             return outcome;
-        }
-
-        private static ScheduleIntegrityFlowDecisions.ReloadFailureTransactionObservation
-            ObserveReloadFailure(bool transactionStarted, TransactionStatus? status)
-        {
-            if (!status.HasValue)
-            {
-                return ScheduleIntegrityFlowDecisions
-                    .ReloadFailureTransactionObservation.Unreadable;
-            }
-            switch (status.Value)
-            {
-                case TransactionStatus.Pending:
-                    return ScheduleIntegrityFlowDecisions
-                        .ReloadFailureTransactionObservation.Pending;
-                case TransactionStatus.Committed:
-                    return ScheduleIntegrityFlowDecisions
-                        .ReloadFailureTransactionObservation.Committed;
-                case TransactionStatus.RolledBack:
-                    return ScheduleIntegrityFlowDecisions
-                        .ReloadFailureTransactionObservation.RolledBack;
-                case TransactionStatus.Uninitialized:
-                    return transactionStarted
-                        ? ScheduleIntegrityFlowDecisions
-                            .ReloadFailureTransactionObservation.Unreadable
-                        : ScheduleIntegrityFlowDecisions
-                            .ReloadFailureTransactionObservation.NotStarted;
-                default:
-                    return ScheduleIntegrityFlowDecisions
-                        .ReloadFailureTransactionObservation.Unreadable;
-            }
         }
 
         /// <summary>

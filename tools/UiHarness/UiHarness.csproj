@@ -48,6 +48,7 @@
     <Compile Include="..\..\src\ExcelScheduleLink.Revit2024\UI\LayoutDialog.cs" Link="LayoutDialog.cs" />
     <Compile Include="..\..\src\ExcelScheduleLink.Revit2024\UI\LinkExcelDialog.cs" Link="LinkExcelDialog.cs" />
     <Compile Include="..\..\src\ExcelScheduleLink.Revit2024\UI\LengthUnitHelper.cs" Link="LengthUnitHelper.cs" />
+    <Compile Include="..\..\src\ExcelScheduleLink.Revit2024\Link\ModelMutationOperation.cs" Link="ModelMutationOperation.cs" />
     <Compile Include="..\..\src\ExcelScheduleLink.Revit2024\Link\UserMessages.cs" Link="UserMessages.cs" />
     <Compile Include="..\..\src\ExcelScheduleLink.Revit2024\Link\LayoutDtos.cs" Link="LayoutDtos.cs" />
     <Compile Include="..\..\src\ExcelScheduleLink.Revit2024\Link\ExcelLinkInfo.cs" Link="ExcelLinkInfo.cs" />

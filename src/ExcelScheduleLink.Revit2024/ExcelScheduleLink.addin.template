@@ -18,7 +18,7 @@
   instead by generating the .addin from ExcelScheduleLink.addin.command-fallback.template.
 
   To deploy manually, replace __ESL_DEPLOY_DIR__ with the absolute path of the
-  DLL folder.
+  DLL folder and XML-escape the path (for example, `&` becomes `&amp;`).
 -->
 <RevitAddIns>
   <AddIn Type="Application">

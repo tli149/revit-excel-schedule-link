@@ -6,12 +6,13 @@ using ExcelScheduleLink.Contracts;
 namespace ExcelScheduleLink.Excel.OpenXml.Internal
 {
     /// <summary>
-    /// Copies an .xlsx file to a temporary file with retries and deletes the
-    /// copy on Dispose. The source is opened with FileShare.ReadWrite and
-    /// stream-copied so the read works even while Excel holds the file open
-    /// in another process (we never parse the original file directly; Open XML
-    /// always reads the copy). A failed copy throws ExcelReadException — by
-    /// contract the caller must not modify the Revit side in that case.
+    /// Copies an .xlsx file to a temporary file with retries. A failed Create
+    /// leaves no copy behind; Dispose deletes the copy of a successful read.
+    /// The source is opened with FileShare.ReadWrite and stream-copied so the
+    /// read works even while Excel holds the file open in another process (we
+    /// never parse the original file directly; Open XML always reads the copy).
+    /// A failed copy throws ExcelReadException — by contract the caller must
+    /// not modify the Revit side in that case.
     /// </summary>
     internal sealed class TempCopyGuard : IDisposable
     {
@@ -29,10 +30,15 @@ namespace ExcelScheduleLink.Excel.OpenXml.Internal
 
         public static TempCopyGuard Create(string sourcePath)
         {
-            return Create(sourcePath, DefaultMaxAttempts, DefaultRetryDelayMs);
+            return Create(
+                sourcePath,
+                DefaultMaxAttempts,
+                DefaultRetryDelayMs,
+                Path.Combine(Path.GetTempPath(), "ExcelScheduleLink"));
         }
 
-        public static TempCopyGuard Create(string sourcePath, int maxAttempts, int retryDelayMs)
+        public static TempCopyGuard Create(
+            string sourcePath, int maxAttempts, int retryDelayMs, string tempDir)
         {
             if (string.IsNullOrEmpty(sourcePath))
             {
@@ -65,50 +71,58 @@ namespace ExcelScheduleLink.Excel.OpenXml.Internal
                     sourcePath, initialSourceLength, WorkbookReadLimits.MaxSourceBytes));
             }
 
-            string tempDir = Path.Combine(Path.GetTempPath(), "ExcelScheduleLink");
             string destPath = Path.Combine(
                 tempDir, "copy_" + Guid.NewGuid().ToString("N") + Path.GetExtension(sourcePath));
 
-            Exception lastError = null;
-            for (int attempt = 1; attempt <= maxAttempts; attempt++)
+            bool returnedGuard = false;
+            try
             {
-                try
+                Exception lastError = null;
+                for (int attempt = 1; attempt <= maxAttempts; attempt++)
                 {
-                    // Recreated per attempt: Dispose removes the folder once it is
-                    // empty, so creating it once outside the loop could leave a
-                    // retry with no directory to write into.
-                    Directory.CreateDirectory(tempDir);
-                    long sourceLastWriteUtcTicks = File.GetLastWriteTimeUtc(sourcePath).Ticks;
-                    using (FileStream src = new FileStream(
-                        sourcePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                    using (FileStream dst = new FileStream(
-                        destPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                    try
                     {
-                        CopyBounded(src, dst, sourcePath);
+                        // Recreated per attempt: Dispose removes the folder once it is
+                        // empty, so creating it once outside the loop could leave a
+                        // retry with no directory to write into.
+                        Directory.CreateDirectory(tempDir);
+                        long sourceLastWriteUtcTicks = File.GetLastWriteTimeUtc(sourcePath).Ticks;
+                        using (FileStream src = new FileStream(
+                            sourcePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                        using (FileStream dst = new FileStream(
+                            destPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                        {
+                            CopyBounded(src, dst, sourcePath);
+                        }
+                        TempCopyGuard guard = new TempCopyGuard(destPath, sourceLastWriteUtcTicks);
+                        returnedGuard = true;
+                        return guard;
                     }
-                    return new TempCopyGuard(destPath, sourceLastWriteUtcTicks);
+                    catch (IOException ex)
+                    {
+                        lastError = ex;
+                    }
+                    catch (UnauthorizedAccessException ex)
+                    {
+                        lastError = ex;
+                    }
+                    if (attempt < maxAttempts)
+                    {
+                        Thread.Sleep(retryDelayMs);
+                    }
                 }
-                catch (ExcelReadException)
+
+                throw new ExcelReadException(
+                    Messages.TempCopyFailed(sourcePath, maxAttempts), lastError);
+            }
+            finally
+            {
+                if (!returnedGuard)
                 {
                     TryDeleteFile(destPath);
-                    throw;
-                }
-                catch (IOException ex)
-                {
-                    lastError = ex;
-                }
-                catch (UnauthorizedAccessException ex)
-                {
-                    lastError = ex;
-                }
-                if (attempt < maxAttempts)
-                {
-                    Thread.Sleep(retryDelayMs);
+                    TryRemoveEmptyDirectory(tempDir);
                 }
             }
-
-            throw new ExcelReadException(
-                Messages.TempCopyFailed(sourcePath, maxAttempts), lastError);
         }
 
         private static void CopyBounded(Stream source, Stream destination, string sourcePath)
@@ -139,6 +153,7 @@ namespace ExcelScheduleLink.Excel.OpenXml.Internal
             }
             catch (IOException)
             {
+                // Ignore deletion failures; the OS temp cleanup will collect strays.
             }
             catch (UnauthorizedAccessException)
             {
@@ -147,21 +162,7 @@ namespace ExcelScheduleLink.Excel.OpenXml.Internal
 
         public void Dispose()
         {
-            try
-            {
-                if (File.Exists(CopyPath))
-                {
-                    File.Delete(CopyPath);
-                }
-            }
-            catch (IOException)
-            {
-                // Ignore deletion failures; the OS temp cleanup will collect strays.
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
-
+            TryDeleteFile(CopyPath);
             TryRemoveEmptyDirectory(Path.GetDirectoryName(CopyPath));
         }
 
@@ -171,6 +172,9 @@ namespace ExcelScheduleLink.Excel.OpenXml.Internal
         /// per-session sandbox, so keeping the folder leaves one empty directory
         /// behind per Revit launch. Never recursive: it succeeds only while the
         /// folder is empty, so a copy another read still needs is never removed.
+        /// Workbook reads run one at a time on Revit's API thread; no read can be
+        /// between creating the folder and opening its copy while another read removes it.
+        /// A future background reader needs a shared gate around those steps and removal.
         /// </summary>
         private static void TryRemoveEmptyDirectory(string dir)
         {

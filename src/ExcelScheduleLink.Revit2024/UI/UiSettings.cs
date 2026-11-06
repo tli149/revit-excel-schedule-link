@@ -12,11 +12,23 @@ namespace ExcelScheduleLink.Revit2024.UI
     /// data, no admin rights, and intentionally no JSON library (to avoid
     /// pulling extra DLLs into the Revit process). All operations are
     /// best-effort: a missing or corrupt file simply yields defaults.
+    /// Save writes only keys passed through a setter since load or the last
+    /// successful save, over the file's current contents, then adopts the
+    /// merged file. An instance with no pending keys does not write and keeps
+    /// its values. A failed read or write keeps pending keys for a later save.
     /// </summary>
     internal sealed class UiSettings
     {
         private readonly Dictionary<string, string> _values =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _changedKeys =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly string _path;
+
+        private UiSettings(string path)
+        {
+            _path = path;
+        }
 
         public static string SettingsPath
         {
@@ -30,45 +42,106 @@ namespace ExcelScheduleLink.Revit2024.UI
 
         public static UiSettings Load()
         {
-            UiSettings settings = new UiSettings();
-            try
+            return Load(SettingsPath);
+        }
+
+        internal static UiSettings Load(string path)
+        {
+            UiSettings settings = new UiSettings(path);
+            Dictionary<string, string> values;
+            if (TryReadValues(path, out values))
             {
-                if (File.Exists(SettingsPath))
+                foreach (KeyValuePair<string, string> pair in values)
                 {
-                    foreach (string line in File.ReadAllLines(SettingsPath, Encoding.UTF8))
-                    {
-                        int eq = line.IndexOf('=');
-                        if (eq > 0)
-                        {
-                            settings._values[line.Substring(0, eq).Trim()] =
-                                line.Substring(eq + 1).Trim();
-                        }
-                    }
+                    settings._values[pair.Key] = pair.Value;
                 }
             }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
             return settings;
         }
 
         public void Save()
         {
+            if (_changedKeys.Count == 0)
+            {
+                return;
+            }
+
+            Dictionary<string, string> mergedValues;
+            if (!TryReadValues(_path, out mergedValues))
+            {
+                return;
+            }
+
+            foreach (string key in _changedKeys)
+            {
+                mergedValues[key] = _values[key];
+            }
+
+            StringBuilder sb = new StringBuilder();
+            foreach (KeyValuePair<string, string> kv in mergedValues)
+            {
+                sb.Append(kv.Key).Append('=').AppendLine(kv.Value);
+            }
+
             try
             {
-                string dir = Path.GetDirectoryName(SettingsPath);
+                string dir = Path.GetDirectoryName(_path);
                 if (!string.IsNullOrEmpty(dir))
                 {
                     Directory.CreateDirectory(dir);
                 }
-                StringBuilder sb = new StringBuilder();
-                foreach (KeyValuePair<string, string> kv in _values)
-                {
-                    sb.Append(kv.Key).Append('=').AppendLine(kv.Value);
-                }
-                File.WriteAllText(SettingsPath, sb.ToString(), Encoding.UTF8);
+                File.WriteAllText(_path, sb.ToString(), Encoding.UTF8);
             }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            catch (IOException)
+            {
+                return;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return;
+            }
+
+            _values.Clear();
+            foreach (KeyValuePair<string, string> pair in mergedValues)
+            {
+                _values[pair.Key] = pair.Value;
+            }
+            _changedKeys.Clear();
+        }
+
+        private static bool TryReadValues(
+            string path, out Dictionary<string, string> values)
+        {
+            values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (string line in File.ReadAllLines(path, Encoding.UTF8))
+                {
+                    int eq = line.IndexOf('=');
+                    if (eq > 0)
+                    {
+                        values[line.Substring(0, eq).Trim()] =
+                            line.Substring(eq + 1).Trim();
+                    }
+                }
+                return true;
+            }
+            catch (FileNotFoundException)
+            {
+                return true;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return true;
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return false;
+            }
         }
 
         public int GetInt(string key, int fallback)
@@ -86,6 +159,7 @@ namespace ExcelScheduleLink.Revit2024.UI
         public void SetInt(string key, int value)
         {
             _values[key] = value.ToString(CultureInfo.InvariantCulture);
+            _changedKeys.Add(key);
         }
 
         public string GetString(string key, string fallback)
@@ -100,6 +174,7 @@ namespace ExcelScheduleLink.Revit2024.UI
             // '=' (the reader splits only on the first one), but line breaks
             // would corrupt the tiny key=value format.
             _values[key] = (value ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
+            _changedKeys.Add(key);
         }
 
         /// <summary>Comma-separated int list, or null when absent/invalid.</summary>
@@ -138,6 +213,7 @@ namespace ExcelScheduleLink.Revit2024.UI
                 sb.Append(values[i].ToString(CultureInfo.InvariantCulture));
             }
             _values[key] = sb.ToString();
+            _changedKeys.Add(key);
         }
     }
 }

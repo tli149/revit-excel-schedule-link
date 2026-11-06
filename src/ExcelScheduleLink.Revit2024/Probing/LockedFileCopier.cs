@@ -10,7 +10,8 @@ namespace ExcelScheduleLink.Revit2024.Probing
     /// Copies an XLSX workbook to a temporary file with retries. The source is
     /// opened with FileShare.ReadWrite so it can remain open in Excel; Open XML
     /// reads the copy rather than parsing the source in place. A copy failure
-    /// throws, and callers must not change the Revit model in that case.
+    /// throws and leaves no temporary copy behind on a best-effort basis;
+    /// callers must not change the Revit model in that case.
     /// </summary>
     internal static class LockedFileCopier
     {
@@ -42,48 +43,60 @@ namespace ExcelScheduleLink.Revit2024.Probing
                 tempDir,
                 "copy_" + Guid.NewGuid().ToString("N") + Path.GetExtension(sourcePath));
 
-            Exception lastError = null;
-            for (int attempt = 1; attempt <= maxAttempts; attempt++)
+            bool returnedPath = false;
+            try
             {
-                try
+                Exception lastError = null;
+                for (int attempt = 1; attempt <= maxAttempts; attempt++)
                 {
-                    // Recreate the directory check on each attempt. Cleanup can
-                    // remove the empty directory after an earlier attempt.
-                    Directory.CreateDirectory(tempDir);
-                    using (FileStream src = new FileStream(
-                        sourcePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                    using (FileStream dst = new FileStream(
-                        destPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                    try
                     {
-                        CopyBounded(src, dst, sourcePath);
+                        // Recreate the directory check on each attempt. Cleanup can
+                        // remove the empty directory after an earlier attempt.
+                        Directory.CreateDirectory(tempDir);
+                        using (FileStream src = new FileStream(
+                            sourcePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                        using (FileStream dst = new FileStream(
+                            destPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                        {
+                            CopyBounded(src, dst, sourcePath);
+                        }
+                        if (log != null)
+                        {
+                            log("Temporary copy succeeded (attempt " + attempt + "/" + maxAttempts + "): " + destPath);
+                        }
+                        returnedPath = true;
+                        return destPath;
                     }
+                    catch (IOException ex)
+                    {
+                        lastError = ex;
+                    }
+                    catch (UnauthorizedAccessException ex)
+                    {
+                        lastError = ex;
+                    }
+
                     if (log != null)
                     {
-                        log("Temporary copy succeeded (attempt " + attempt + "/" + maxAttempts + "): " + destPath);
+                        log("Temporary copy failed (attempt " + attempt + "/" + maxAttempts + "): " + lastError.Message);
                     }
-                    return destPath;
-                }
-                catch (IOException ex)
-                {
-                    lastError = ex;
-                }
-                catch (UnauthorizedAccessException ex)
-                {
-                    lastError = ex;
+                    if (attempt < maxAttempts)
+                    {
+                        Thread.Sleep(retryDelayMs);
+                    }
                 }
 
-                if (log != null)
+                throw new IOException(
+                    "The temporary copy failed " + maxAttempts + " times: " + sourcePath, lastError);
+            }
+            finally
+            {
+                if (!returnedPath)
                 {
-                    log("Temporary copy failed (attempt " + attempt + "/" + maxAttempts + "): " + lastError.Message);
-                }
-                if (attempt < maxAttempts)
-                {
-                    Thread.Sleep(retryDelayMs);
+                    TryDelete(destPath, null);
                 }
             }
-
-            throw new IOException(
-                "The temporary copy failed " + maxAttempts + " times: " + sourcePath, lastError);
         }
 
         private static void CopyBounded(Stream source, Stream destination, string sourcePath)

@@ -224,55 +224,13 @@ namespace ExcelScheduleLink.Revit2024.Link
                     FromCurrentTable = true
                 };
             }
-            bool rollbackVerified = mutation.TransactionStarted
-                && mutation.RollbackVerified;
-            if (mutation.Status == ModelMutationStatus.FatalRegeneration)
-            {
-                return Failed(
-                    UserMessages.RegenerationFailure,
-                    rollbackVerified,
-                    mutation.TransactionStarted,
-                    true);
-            }
-            if (mutation.Status == ModelMutationStatus.NotStarted)
-            {
-                return Failed(
-                    UserMessages.RepairTransactionNotStarted,
-                    rollbackVerified,
-                    mutation.TransactionStarted);
-            }
-            if (mutation.Status == ModelMutationStatus.StartThrew)
-            {
-                Exception exception = mutation.Exception ?? new InvalidOperationException();
-                return Failed(
-                    UserMessages.FallbackRebuildFailed(
-                        exception.Message, rollbackVerified),
-                    rollbackVerified,
-                    mutation.TransactionStarted);
-            }
-            if (mutation.Status == ModelMutationStatus.Aborted)
-            {
-                return Failed(
-                    mutation.AbortReason,
-                    rollbackVerified,
-                    mutation.TransactionStarted);
-            }
-            if (mutation.Status == ModelMutationStatus.CommitNotCommitted)
-            {
-                return Failed(
-                    UserMessages.FallbackRebuildFailed(
-                        UserMessages.ReloadTransactionNotCommitted,
-                        rollbackVerified),
-                    rollbackVerified,
-                    mutation.TransactionStarted);
-            }
-
-            Exception failure = mutation.Exception ?? new InvalidOperationException();
+            ModelMutationFailure failure = ModelMutationFailure.Describe(
+                mutation, ModelMutationOperation.Repair);
             return Failed(
-                UserMessages.FallbackRebuildFailed(
-                    failure.Message, rollbackVerified),
-                rollbackVerified,
-                mutation.TransactionStarted);
+                failure.Message,
+                failure.RollbackVerified,
+                failure.TransactionStarted,
+                failure.FatalRegeneration);
         }
 
         internal static HeaderTableSnapshot CaptureSnapshotInOpenTransaction(

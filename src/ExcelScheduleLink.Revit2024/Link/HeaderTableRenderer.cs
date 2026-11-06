@@ -15,7 +15,7 @@ namespace ExcelScheduleLink.Revit2024.Link
     internal sealed class UnsafeScheduleStyleException : Exception
     {
         public UnsafeScheduleStyleException(StyleIntegrityResult result)
-            : base("The rendered schedule failed style-integrity validation.")
+            : base(UserMessages.UnsafeStyleValidationCause)
         {
             Result = result;
         }

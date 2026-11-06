@@ -19,8 +19,9 @@ namespace ExcelScheduleLink.Revit2024.Commands
     ///   2. Read the worksheet into a SheetModel. Any failure here aborts the
     ///      command before a Transaction is even started.
     ///   3. Inside one Transaction: create the method-B schedule, render the
-    ///      header table, store the link info (extensible storage). Any
-    ///      failure rolls back the WHOLE transaction.
+    ///      header table, store the link info (extensible storage). Any failure
+    ///      attempts to roll back the whole transaction; completion is confirmed only
+    ///      when Revit reports TransactionStatus.RolledBack.
     /// </summary>
     [Transaction(TransactionMode.Manual)]
     public class LinkExcelCommand : IExternalCommand
@@ -125,7 +126,7 @@ namespace ExcelScheduleLink.Revit2024.Commands
                             {
                             }
                         }
-                        return Result.Cancelled; // nothing was changed in the model
+                        return Result.Cancelled; // a repair may have committed; the boundary keeps it
                     }
                 }
 
@@ -155,7 +156,8 @@ namespace ExcelScheduleLink.Revit2024.Commands
             // checks, immediately before the one creation transaction.
             WorksharingAdvisory.ShowIfNeeded(doc);
 
-            // ---- 3. One Transaction: create + render + store; rollback on any failure ----
+            // ---- 3. One Transaction: create + render + store; on failure, attempt rollback ----
+            //      and confirm it only when Revit reports TransactionStatus.RolledBack.
             ViewSchedule schedule = null;
             HeaderTableRenderer.RenderResult renderResult;
             string baseName = Path.GetFileNameWithoutExtension(xlsxPath) + " - " + sheetName;
@@ -173,56 +175,12 @@ namespace ExcelScheduleLink.Revit2024.Commands
                         return render;
                     });
 
-            if (mutation.Status == ModelMutationStatus.NotStarted)
+            if (mutation.Status != ModelMutationStatus.Committed)
             {
-                string status = mutation.StartStatus.HasValue
-                    ? mutation.StartStatus.Value.ToString() : string.Empty;
+                ModelMutationFailure failure = ModelMutationFailure.Describe(
+                    mutation, ModelMutationOperation.Link);
                 TaskDialog.Show(UserMessages.DialogTitle,
-                    UserMessages.LinkTransactionNotStarted(status));
-                return Result.Failed;
-            }
-            if (mutation.Status == ModelMutationStatus.StartThrew)
-            {
-                string detail = mutation.Exception == null
-                    ? string.Empty : mutation.Exception.Message;
-                TaskDialog.Show(UserMessages.DialogTitle,
-                    UserMessages.LinkTransactionNotStarted(detail));
-                return Result.Failed;
-            }
-            if (mutation.Status == ModelMutationStatus.FatalRegeneration)
-            {
-                TaskDialog.Show(UserMessages.DialogTitle, UserMessages.RegenerationFailure);
-                return Result.Failed;
-            }
-            if (mutation.Status == ModelMutationStatus.CommitNotCommitted)
-            {
-                string detail = new InvalidOperationException(
-                    UserMessages.LinkTransactionDidNotCommit).ToString();
-                TaskDialog.Show(UserMessages.DialogTitle,
-                    UserMessages.LinkFailedRolledBack(detail, mutation.RollbackVerified));
-                return Result.Failed;
-            }
-            if (mutation.Status == ModelMutationStatus.Aborted)
-            {
-                string detail = mutation.AbortReason;
-                TaskDialog.Show(UserMessages.DialogTitle,
-                    UserMessages.LinkFailedRolledBack(detail, mutation.RollbackVerified));
-                return Result.Failed;
-            }
-            if (mutation.Status == ModelMutationStatus.Failed)
-            {
-                if (mutation.Exception is UnsafeScheduleStyleException)
-                {
-                    string detail = UserMessages.LinkUnsafeStyleValidationFailed(
-                        mutation.RollbackVerified);
-                    TaskDialog.Show(UserMessages.DialogTitle, detail);
-                    return Result.Failed;
-                }
-
-                Exception exception = mutation.Exception ?? new InvalidOperationException();
-                TaskDialog.Show(UserMessages.DialogTitle,
-                    UserMessages.LinkFailedRolledBack(
-                        exception.ToString(), mutation.RollbackVerified));
+                    failure.Message);
                 return Result.Failed;
             }
 

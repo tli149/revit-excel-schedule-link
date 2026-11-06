@@ -4,9 +4,11 @@ using Autodesk.Revit.UI;
 namespace ExcelScheduleLink.Revit2024.Link
 {
     /// <summary>
-    /// Owns what an entry point does when a fatal regeneration reaches it as an
-    /// exception: show UserMessages.RegenerationFailure once and stop without
-    /// further document reads. Exception classification remains in
+    /// Owns the fatal-exception response and the result every production command
+    /// returns to Revit. A body returns the outcome of the user's action, but
+    /// once the command commits a transaction, Revit receives Succeeded because
+    /// Revit undoes a command's committed transactions when it returns Failed or
+    /// Cancelled. Exception classification remains in
     /// ModelMutation.IsFatalRegeneration. Results from
     /// ModelMutationStatus.FatalRegeneration keep their existing handling.
     /// </summary>
@@ -16,17 +18,19 @@ namespace ExcelScheduleLink.Revit2024.Link
         private static bool _messageDeferred;
         private static int _deferredAttempts;
 
-        // This is the outermost frame of every production command. Revit shows
-        // `message` in its own box when a command returns Failed, and every ESL
-        // failure path already shows an ESL dialog. The body gets no `message`;
-        // this frame sets it only if the fatal ESL dialog could not be shown.
-        // Reporting is best effort when Revit's UI is unavailable.
+        // This is the outermost frame of every production command. It owns the
+        // result returned to Revit after the body returns, including preserving
+        // committed work. Revit shows `message` in its own box when a command
+        // returns Failed, and every ESL failure path already shows an ESL dialog.
+        // The body gets no `message`; this frame sets it only if the fatal ESL
+        // dialog could not be shown. Reporting is best effort when Revit's UI is
+        // unavailable.
         internal static Result RunCommand(ref string message, Func<Result> body)
         {
             long committedBefore = ModelMutation.CommittedCount;
             try
             {
-                return body();
+                return ResultForRevit(body(), committedBefore);
             }
             catch (Exception ex) when (ModelMutation.IsFatalRegeneration(ex))
             {
@@ -36,14 +40,19 @@ namespace ExcelScheduleLink.Revit2024.Link
                 // Revit to undo it on a document that failed to regenerate. The result
                 // is decided before the notification so a failed notification cannot
                 // change it.
-                Result result = ModelMutation.CommittedCount != committedBefore
-                    ? Result.Succeeded : Result.Failed;
+                Result result = ResultForRevit(Result.Failed, committedBefore);
                 if (!ShowMessage() && result == Result.Failed)
                 {
                     message = UserMessages.RegenerationFailure;
                 }
                 return result;
             }
+        }
+
+        private static Result ResultForRevit(Result bodyResult, long committedBefore)
+        {
+            return ModelMutation.CommittedCount != committedBefore
+                ? Result.Succeeded : bodyResult;
         }
 
         // For a dialog callback: a fatal becomes the callback's own fatal result.

@@ -361,5 +361,210 @@ namespace ExcelScheduleLink.Excel.OpenXml.Tests
             };
             Assert.Equal("12.35%", CellDisplayFormatter.Format(cell, false));
         }
+
+        // ---- Bracket-aware elapsed, currency, and tag formats ----
+
+        [Theory]
+        [InlineData(1.5, "[h]:mm", "36:00")]
+        [InlineData(8.5 / 24.0, "[h]:mm", "8:30")]
+        [InlineData(1.5, "[h]:mm:ss", "36:00:00")]
+        [InlineData(3.0 / 24.0, "[hh]:mm", "03:00")]
+        [InlineData(100.0, "[h]:mm", "2400:00")]
+        [InlineData(0.0, "[h]:mm", "0:00")]
+        [InlineData(1.0 / 1440.0, "[mm]:ss", "01:00")]
+        [InlineData(2.5 / 24.0, "[m]", "150")]
+        [InlineData(1.0 / 1440.0, "[s]", "60")]
+        [InlineData(1.5, "[h]:m", "36:0")]
+        [InlineData(1.5, "[H]:MM", "36:00")]
+        public void ElapsedTime_Formats(double value, string code, string expected)
+        {
+            Assert.Equal(expected, Fmt(value, code));
+        }
+
+        [Fact]
+        public void ElapsedTime_RoundsToWholeSecondsBeforeFormatting()
+        {
+            Assert.Equal("10:29", Fmt(37799.0 / 86400.0, "[h]:mm"));
+            Assert.Equal("1:00:01", Fmt(3600.6 / 86400.0, "[h]:mm:ss"));
+        }
+
+        [Theory]
+        [InlineData(1.5, "[Red][h]:mm", "36:00")]
+        [InlineData(1.5, "[$-411][h]:mm", "36:00")]
+        public void ElapsedTime_IgnoresRemovedTags(double value, string code, string expected)
+        {
+            Assert.Equal(expected, Fmt(value, code));
+        }
+
+        [Fact]
+        public void ElapsedTime_NegativeFallsBackToGeneral()
+        {
+            const double value = -1.5;
+            Assert.Equal(CellDisplayFormatter.GeneralString(value), Fmt(value, "[h]:mm"));
+        }
+
+        [Theory]
+        [InlineData("[h]:mm AM/PM")]
+        [InlineData("d [h]:mm")]
+        [InlineData("[h]:mm:ss.00")]
+        [InlineData("[h]:mm \"hrs\"")]
+        [InlineData("[h]:[mm]")]
+        [InlineData("[h] mm")]
+        [InlineData("[mm]:hh")]
+        [InlineData("[h]:ss")]
+        public void UnsupportedElapsedTime_FallsBackToGeneral(string code)
+        {
+            const double value = 1.5;
+            Assert.Equal(CellDisplayFormatter.GeneralString(value), Fmt(value, code));
+        }
+
+        [Fact]
+        public void BuiltinElapsedTimeId46_ResolvesAndFormats()
+        {
+            Assert.Equal("[h]:mm:ss", CellDisplayFormatter.BuiltinFormatCode(46));
+            Assert.Equal("36:00:00", FmtBuiltin(1.5, 46));
+        }
+
+        [Theory]
+        [InlineData(1500.0, "[$¥-411]#,##0", "¥1,500")]
+        [InlineData(-1500.0, "[$¥-411]#,##0", "-¥1,500")]
+        [InlineData(1234.5, "#,##0.00 [$€-407]", "1,234.50 €")]
+        [InlineData(1234.5, "[$USD] #,##0.00", "USD 1,234.50")]
+        public void CurrencyTags_FormatsSymbols(double value, string code, string expected)
+        {
+            Assert.Equal(expected, Fmt(value, code));
+        }
+
+        [Fact]
+        public void LocaleOnlyTags_AreRemoved()
+        {
+            Assert.Equal(Fmt(1500.0, "#,##0"), Fmt(1500.0, "[$-411]#,##0"));
+
+            double serial = new DateTime(2026, 6, 10).ToOADate();
+            Assert.Equal(
+                Fmt(serial, "yyyy/m/d"),
+                Fmt(serial, "[$-411]yyyy/m/d"));
+        }
+
+        [Theory]
+        [InlineData(12.34, "[Red]0.0", "12.3")]
+        [InlineData(12.34, "[Color10]0.0", "12.3")]
+        [InlineData(-1.0, "0.00;[Red]-0.00", "-1.00")]
+        public void ColorTags_AreRemoved_AndFirstSectionRemainsCompatible(
+            double value, string code, string expected)
+        {
+            Assert.Equal(expected, Fmt(value, code));
+        }
+
+        [Theory]
+        [InlineData(12.34, "0.0 \"[kW]\"", "12.3 [kW]")]
+        [InlineData(12.34, @"0.0 \[kW\]", "12.3 [kW]")]
+        public void LiteralBrackets_AreKept(double value, string code, string expected)
+        {
+            Assert.Equal(expected, Fmt(value, code));
+        }
+
+        [Theory]
+        [InlineData(12.345, "[>=1000]#,##0")]
+        [InlineData(5.0, "[<0]0.0;0.00")]
+        [InlineData(12.345, "[>=1000]#,##0;0.00")]
+        public void Conditions_FallBackToGeneral(double value, string code)
+        {
+            Assert.Equal(CellDisplayFormatter.GeneralString(value), Fmt(value, code));
+        }
+
+        [Theory]
+        [InlineData("[Foo]0.0")]
+        [InlineData("[h:mm")]
+        [InlineData("[]0.0")]
+        public void UnknownOrBrokenBrackets_FallBackToGeneral(string code)
+        {
+            const double value = 12.345;
+            Assert.Equal(CellDisplayFormatter.GeneralString(value), Fmt(value, code));
+        }
+
+        [Fact]
+        public void DbNumTags_AreRemoved()
+        {
+            Assert.Equal("12.3", Fmt(12.34, "[DBNum1]0.0"));
+        }
+
+        [Theory]
+        [InlineData(" [h]:mm")]
+        [InlineData("[h]:mm ")]
+        [InlineData(" [h]:mm ")]
+        public void ElapsedTime_OuterSpacesAreTrimmed(string code)
+        {
+            Assert.Equal("36:00", Fmt(1.5, code));
+        }
+
+        [Fact]
+        public void StrayClosingBracket_FallsBackToGeneral()
+        {
+            const double value = 12.345;
+            Assert.Equal(CellDisplayFormatter.GeneralString(value), Fmt(value, "0.0]"));
+        }
+
+        [Theory]
+        [InlineData(5.0 / 86400.0, "[ss]", "05")]
+        [InlineData(5.0 / 1440.0, "[mm]", "05")]
+        [InlineData(61.0 / 86400.0, "[m]:s", "1:1")]
+        public void ElapsedTime_AdditionalUnitShapes(
+            double value, string code, string expected)
+        {
+            Assert.Equal(expected, Fmt(value, code));
+        }
+
+        [Fact]
+        public void ElapsedTime_HalfSecondCarriesIntoLargerUnits()
+        {
+            Assert.Equal("60:00", Fmt(3599.5 / 86400.0, "[m]:ss"));
+            Assert.Equal("1:00:00", Fmt(3599.5 / 86400.0, "[h]:mm:ss"));
+            Assert.Equal("1:00:01", Fmt(3600.5 / 86400.0, "[h]:mm:ss"));
+        }
+
+        [Fact]
+        public void ElapsedTime_Ignores1904DateSystem()
+        {
+            Assert.Equal("36:00", Fmt(1.5, "[h]:mm", date1904: true));
+        }
+
+        [Fact]
+        public void ColorTags_DoNotBreakFractionFormats()
+        {
+            Assert.Equal("1 1/2", Fmt(1.5, "[Red]# ?/?"));
+        }
+
+        [Fact]
+        public void LocaleOnlyTags_DoNotChangeAmPmTimeFormats()
+        {
+            Assert.Equal("6:00 PM", Fmt(0.75, "h:mm AM/PM"));
+            Assert.Equal("6:00 PM", Fmt(0.75, "[$-409]h:mm AM/PM"));
+        }
+
+        [Fact]
+        public void CurrencySymbolsRequiringEscapes_FallBackToGeneral()
+        {
+            const double value = 12.345;
+            Assert.Equal(
+                CellDisplayFormatter.GeneralString(value),
+                Fmt(value, "[$a\\b-411]0"));
+        }
+
+        [Fact]
+        public void NaNWithElapsedFormat_FallsBackToGeneral()
+        {
+            Assert.Equal("NaN", Fmt(double.NaN, "[h]:mm"));
+        }
+
+        [Fact]
+        public void FormatContainingInternalElapsedMarker_FallsBackToGeneral()
+        {
+            const double value = 1.5;
+            const char marker = '\u0002';
+            string code = marker + "[h]:mm";
+
+            Assert.Equal(CellDisplayFormatter.GeneralString(value), Fmt(value, code));
+        }
     }
 }

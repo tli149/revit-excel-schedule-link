@@ -7,10 +7,11 @@ namespace ExcelScheduleLink.Excel.OpenXml.Internal
     /// <summary>
     /// Interprets number formats (numFmt) and produces strings close to what
     /// Excel displays. Coverage: integer / decimal / thousands separator /
-    /// percent / date / time / leading zeros / formula cached values / General /
-    /// text (@); custom numeric formats with quoted unit literals (e.g.
-    /// 0.0 "A", 0.00 "kVA"); and fraction formats (# ?/?, # ??/??).
-    /// Unsupported formats (scientific, conditional sections, date formats that
+    /// percent / date / time / elapsed time / leading zeros / formula cached
+    /// values / General / text (@); custom numeric formats with quoted unit
+    /// literals (e.g. 0.0 "A", 0.00 "kVA"); currency tags; and fraction formats
+    /// (# ?/?, # ??/??). Color, locale, and DBNum tags are ignored. Unsupported
+    /// formats (scientific, conditions, unknown bracket tags, date formats that
     /// mix in quoted literals, ...) fall back to the invariant string of the
     /// raw value. Explicit custom formats remain invariant. Only the built-in
     /// short-date (14) and short-date-plus-time (22) formats use the current
@@ -125,6 +126,8 @@ namespace ExcelScheduleLink.Excel.OpenXml.Internal
                     return FormatNumeric(value, spec);
                 case FormatKind.Fraction:
                     return FormatFraction(value, spec);
+                case FormatKind.ElapsedTime:
+                    return FormatElapsedTime(value, spec);
                 default:
                     return GeneralString(value);
             }
@@ -155,6 +158,74 @@ namespace ExcelScheduleLink.Excel.OpenXml.Internal
             // Assemble: sign + prefix + number + suffix (prefix/suffix are the
             // literal text such as a "kVA" unit suffix).
             return (negative ? "-" : string.Empty) + spec.Prefix + s + spec.Suffix;
+        }
+
+        private static string FormatElapsedTime(double value, FormatSpec spec)
+        {
+            if (value < 0.0)
+            {
+                return GeneralString(value);
+            }
+
+            double secondsValue = value * 86400.0;
+            if (double.IsNaN(secondsValue) || double.IsInfinity(secondsValue)
+                || secondsValue < 0.0 || secondsValue > long.MaxValue)
+            {
+                return GeneralString(value);
+            }
+
+            double roundedSeconds = Math.Round(
+                secondsValue, MidpointRounding.AwayFromZero);
+            long totalSeconds;
+            try
+            {
+                totalSeconds = checked((long)roundedSeconds);
+            }
+            catch (OverflowException)
+            {
+                return GeneralString(value);
+            }
+
+            long primary;
+            long minutes = 0L;
+            long seconds = 0L;
+            if (spec.ElapsedUnit == 'h')
+            {
+                primary = totalSeconds / 3600L;
+                minutes = (totalSeconds / 60L) % 60L;
+                seconds = totalSeconds % 60L;
+            }
+            else if (spec.ElapsedUnit == 'm')
+            {
+                primary = totalSeconds / 60L;
+                seconds = totalSeconds % 60L;
+            }
+            else
+            {
+                primary = totalSeconds;
+            }
+
+            StringBuilder result = new StringBuilder();
+            result.Append(FormatElapsedPart(primary, spec.ElapsedPrimaryPadded));
+            if (spec.ElapsedHasMinutes)
+            {
+                result.Append(':');
+                result.Append(FormatElapsedPart(minutes, spec.ElapsedMinutesPadded));
+            }
+            if (spec.ElapsedHasSeconds)
+            {
+                result.Append(':');
+                result.Append(FormatElapsedPart(seconds, spec.ElapsedSecondsPadded));
+            }
+            return result.ToString();
+        }
+
+        private static string FormatElapsedPart(long value, bool padded)
+        {
+            string result = value.ToString(CultureInfo.InvariantCulture);
+            return padded && result.Length < 2
+                ? result.PadLeft(2, '0')
+                : result;
         }
 
         /// <summary>Renders a value as a (mixed or improper) fraction.</summary>
@@ -415,6 +486,7 @@ namespace ExcelScheduleLink.Excel.OpenXml.Internal
                 case 38: return "#,##0";
                 case 39:
                 case 40: return "#,##0.00";
+                case 46: return "[h]:mm:ss";
                 case 45: return "mm:ss";
                 case 47: return "mm:ss";
                 case 49: return "@";
@@ -435,7 +507,7 @@ namespace ExcelScheduleLink.Excel.OpenXml.Internal
                 case 21: return "h:mm:ss";
                 case 45:
                 case 47: return "mm:ss";
-                default: return null; // 0=General; 11, 46, 48 etc. unsupported → General
+                default: return null; // 0=General; 11, 48 etc. unsupported → General
             }
         }
 
@@ -463,7 +535,8 @@ namespace ExcelScheduleLink.Excel.OpenXml.Internal
         Numeric,
         DateTime,
         Text,
-        Fraction
+        Fraction,
+        ElapsedTime
     }
 
     /// <summary>
@@ -484,6 +557,12 @@ namespace ExcelScheduleLink.Excel.OpenXml.Internal
         public string Suffix;
         public bool FractionHasInteger;
         public int FractionDenomDigits;
+        public char ElapsedUnit;
+        public bool ElapsedPrimaryPadded;
+        public bool ElapsedHasMinutes;
+        public bool ElapsedMinutesPadded;
+        public bool ElapsedHasSeconds;
+        public bool ElapsedSecondsPadded;
 
         /// <summary>Returns false for formats we cannot interpret (the caller
         /// falls back to General).</summary>
@@ -514,7 +593,16 @@ namespace ExcelScheduleLink.Excel.OpenXml.Internal
                 return true;
             }
 
-            section = StripBrackets(section);
+            string bracketSection;
+            if (!TryReadBrackets(section, ref spec, out bracketSection))
+            {
+                return false;
+            }
+            section = bracketSection;
+            if (spec.ElapsedUnit != '\0')
+            {
+                return TryParseElapsed(section, ref spec);
+            }
 
             // Fractions are detected on the raw section (the space between the
             // integer group and the numerator is significant).
@@ -583,17 +671,172 @@ namespace ExcelScheduleLink.Excel.OpenXml.Internal
 
         // ------------------------------------------------------------------
 
-        private static string StripBrackets(string s)
+        private const char ElapsedMarker = '\u0002';
+
+        private static bool TryReadBrackets(
+            string s, ref FormatSpec spec, out string result)
         {
             StringBuilder sb = new StringBuilder(s.Length);
-            bool inBracket = false;
-            foreach (char c in s)
+            int i = 0;
+            while (i < s.Length)
             {
-                if (c == '[') { inBracket = true; continue; }
-                if (c == ']') { inBracket = false; continue; }
-                if (!inBracket) { sb.Append(c); }
+                int literalLength = LiteralUnitLength(s, i);
+                if (literalLength > 0)
+                {
+                    sb.Append(s, i, literalLength);
+                    i += literalLength;
+                    continue;
+                }
+
+                if (s[i] == '[')
+                {
+                    int end = s.IndexOf(']', i + 1);
+                    if (end < 0)
+                    {
+                        result = null;
+                        return false;
+                    }
+
+                    string tag = s.Substring(i + 1, end - i - 1);
+                    if (IsColorTag(tag) || IsDbNumTag(tag))
+                    {
+                        // Colors and DBNum digit shapes are not rendered here.
+                    }
+                    else if (tag.Length > 0 && tag[0] == '$')
+                    {
+                        string symbolAndLocale = tag.Substring(1);
+                        int dash = symbolAndLocale.IndexOf('-');
+                        string symbol = dash < 0
+                            ? symbolAndLocale
+                            : symbolAndLocale.Substring(0, dash);
+                        if (symbol.IndexOf('"') >= 0 || symbol.IndexOf('\\') >= 0)
+                        {
+                            result = null;
+                            return false;
+                        }
+                        if (symbol.Length > 0)
+                        {
+                            sb.Append('"');
+                            sb.Append(symbol);
+                            sb.Append('"');
+                        }
+                    }
+                    else
+                    {
+                        char elapsedUnit;
+                        bool elapsedPadded;
+                        if (!TryGetElapsedTag(tag, out elapsedUnit, out elapsedPadded))
+                        {
+                            // Conditions and all other bracket tags are unsupported.
+                            result = null;
+                            return false;
+                        }
+                        if (spec.ElapsedUnit != '\0')
+                        {
+                            result = null;
+                            return false;
+                        }
+                        spec.ElapsedUnit = elapsedUnit;
+                        spec.ElapsedPrimaryPadded = elapsedPadded;
+                        sb.Append(ElapsedMarker);
+                    }
+                    i = end + 1;
+                    continue;
+                }
+                if (s[i] == ']')
+                {
+                    result = null;
+                    return false;
+                }
+
+                sb.Append(s[i]);
+                i++;
             }
-            return sb.ToString();
+            result = sb.ToString();
+            return true;
+        }
+
+        private static bool IsColorTag(string tag)
+        {
+            switch (tag.ToLowerInvariant())
+            {
+                case "black":
+                case "blue":
+                case "cyan":
+                case "green":
+                case "magenta":
+                case "red":
+                case "white":
+                case "yellow":
+                    return true;
+            }
+            if (tag.Length <= 5
+                || !tag.StartsWith("Color", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            string digits = tag.Substring(5);
+            int color;
+            return int.TryParse(
+                       digits, NumberStyles.None, CultureInfo.InvariantCulture, out color)
+                && color >= 1 && color <= 56
+                && string.Equals(
+                    digits, color.ToString(CultureInfo.InvariantCulture),
+                    StringComparison.Ordinal);
+        }
+
+        private static bool IsDbNumTag(string tag)
+        {
+            if (tag.Length != 6
+                || !tag.StartsWith("DBNum", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            return tag[5] >= '1' && tag[5] <= '4';
+        }
+
+        private static bool TryGetElapsedTag(
+            string tag, out char unit, out bool padded)
+        {
+            unit = '\0';
+            padded = false;
+            if (tag.Length != 1 && tag.Length != 2)
+            {
+                return false;
+            }
+            unit = char.ToLowerInvariant(tag[0]);
+            if (unit != 'h' && unit != 'm' && unit != 's')
+            {
+                unit = '\0';
+                return false;
+            }
+            if (tag.Length == 2
+                && char.ToLowerInvariant(tag[1]) != unit)
+            {
+                unit = '\0';
+                return false;
+            }
+            padded = tag.Length == 2;
+            return true;
+        }
+
+        private static int LiteralUnitLength(string s, int index)
+        {
+            if (index < 0 || index >= s.Length)
+            {
+                return 0;
+            }
+            char c = s[index];
+            if (c == '"')
+            {
+                int end = s.IndexOf('"', index + 1);
+                return end < 0 ? s.Length - index : end - index + 1;
+            }
+            if ((c == '\\' || c == '_' || c == '*') && index + 1 < s.Length)
+            {
+                return 2;
+            }
+            return 0;
         }
 
         /// <summary>Removes quoted strings and escaped characters so a date-letter
@@ -605,23 +848,103 @@ namespace ExcelScheduleLink.Excel.OpenXml.Internal
             int i = 0;
             while (i < s.Length)
             {
-                char c = s[i];
-                if (c == '"')
+                int literalLength = LiteralUnitLength(s, i);
+                if (literalLength > 0)
                 {
-                    int end = s.IndexOf('"', i + 1);
-                    i = end < 0 ? s.Length : end + 1;
-                }
-                else if ((c == '\\' || c == '_' || c == '*') && i + 1 < s.Length)
-                {
-                    i += 2; // escaped / width / fill char → skip the literal
+                    i += literalLength;
                 }
                 else
                 {
-                    sb.Append(c);
+                    sb.Append(s[i]);
                     i += 1;
                 }
             }
             return sb.ToString();
+        }
+
+        private static bool TryParseElapsed(string section, ref FormatSpec spec)
+        {
+            if (section.Length == 0 || section[0] != ElapsedMarker
+                || section.IndexOf(ElapsedMarker, 1) >= 0)
+            {
+                return false;
+            }
+
+            int i = 1;
+            if (spec.ElapsedUnit == 'h')
+            {
+                if (i < section.Length)
+                {
+                    if (section[i] != ':')
+                    {
+                        return false;
+                    }
+                    i++;
+                    if (!TryReadElapsedSubunit(
+                            section, ref i, 'm', out spec.ElapsedMinutesPadded))
+                    {
+                        return false;
+                    }
+                    spec.ElapsedHasMinutes = true;
+                    if (i < section.Length)
+                    {
+                        if (section[i] != ':')
+                        {
+                            return false;
+                        }
+                        i++;
+                        if (!TryReadElapsedSubunit(
+                                section, ref i, 's', out spec.ElapsedSecondsPadded))
+                        {
+                            return false;
+                        }
+                        spec.ElapsedHasSeconds = true;
+                    }
+                }
+            }
+            else if (spec.ElapsedUnit == 'm')
+            {
+                if (i < section.Length)
+                {
+                    if (section[i] != ':')
+                    {
+                        return false;
+                    }
+                    i++;
+                    if (!TryReadElapsedSubunit(
+                            section, ref i, 's', out spec.ElapsedSecondsPadded))
+                    {
+                        return false;
+                    }
+                    spec.ElapsedHasSeconds = true;
+                }
+            }
+
+            if (i != section.Length)
+            {
+                return false;
+            }
+            spec.Kind = FormatKind.ElapsedTime;
+            return true;
+        }
+
+        private static bool TryReadElapsedSubunit(
+            string section, ref int index, char unit, out bool padded)
+        {
+            padded = false;
+            if (index >= section.Length
+                || char.ToLowerInvariant(section[index]) != unit)
+            {
+                return false;
+            }
+            index++;
+            if (index < section.Length
+                && char.ToLowerInvariant(section[index]) == unit)
+            {
+                padded = true;
+                index++;
+            }
+            return true;
         }
 
         /// <summary>
