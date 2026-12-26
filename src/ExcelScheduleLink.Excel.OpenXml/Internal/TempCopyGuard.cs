@@ -68,7 +68,7 @@ namespace ExcelScheduleLink.Excel.OpenXml.Internal
             if (initialSourceLength > WorkbookReadLimits.MaxSourceBytes)
             {
                 throw new ExcelReadException(Messages.SourceFileTooLarge(
-                    sourcePath, initialSourceLength, WorkbookReadLimits.MaxSourceBytes));
+                    sourcePath, initialSourceLength));
             }
 
             string destPath = Path.Combine(
@@ -113,7 +113,7 @@ namespace ExcelScheduleLink.Excel.OpenXml.Internal
                 }
 
                 throw new ExcelReadException(
-                    Messages.TempCopyFailed(sourcePath, maxAttempts), lastError);
+                    Messages.TempCopyFailed(sourcePath), lastError);
             }
             finally
             {
@@ -136,7 +136,7 @@ namespace ExcelScheduleLink.Excel.OpenXml.Internal
                 if (total > WorkbookReadLimits.MaxSourceBytes)
                 {
                     throw new ExcelReadException(Messages.SourceFileTooLarge(
-                        sourcePath, total, WorkbookReadLimits.MaxSourceBytes));
+                        sourcePath, total));
                 }
                 destination.Write(buffer, 0, read);
             }

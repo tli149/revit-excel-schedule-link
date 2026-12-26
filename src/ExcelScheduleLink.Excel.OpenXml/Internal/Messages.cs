@@ -1,170 +1,234 @@
-﻿namespace ExcelScheduleLink.Excel.OpenXml.Internal
+﻿using System;
+using System.Globalization;
+
+namespace ExcelScheduleLink.Excel.OpenXml.Internal
 {
     /// <summary>
     /// Centralized user-facing strings for the Excel reading layer.
-    /// All messages that can surface in dialogs or logs must live here so they
-    /// are not scattered across the codebase (English-only by requirement;
-    /// data values such as sheet names and paths are interpolated as-is and
-    /// keep full Unicode).
+    /// Data values such as sheet names and paths are interpolated as-is and
+    /// keep full Unicode.
     /// </summary>
     internal static class Messages
     {
         // ---- Cell / range references ----
 
-        public const string CellReferenceEmpty =
-            "Cell reference is empty.";
+        public static string CellReferenceEmpty
+        {
+            get { return DamagedWorkbook("The cell reference is empty."); }
+        }
 
         public static string CellReferenceInvalid(string reference)
         {
-            return "Invalid cell reference format: " + reference;
+            return DamagedWorkbook(
+                "Cell reference \"" + reference + "\" has an invalid format.");
         }
 
         public static string CellReferenceInvalidRow(string reference)
         {
-            return "Invalid row number in cell reference: " + reference;
+            return DamagedWorkbook(
+                "Cell reference \"" + reference + "\" has an invalid row number.");
         }
 
         public static string CellReferenceOutOfBounds(
             string reference, string coordinateKind, int maximum)
         {
-            return "The cell reference exceeds Excel's maximum " + coordinateKind
-                + " in \"" + reference + "\" (maximum " + maximum + ").";
+            return DamagedWorkbook(
+                "Cell reference \"" + reference + "\" exceeds the maximum "
+                + coordinateKind + " (" + maximum + ").");
         }
 
-        public const string RangeEmpty =
-            "Range address is empty.";
+        public static string RangeEmpty
+        {
+            get { return DamagedWorkbook("The range reference is empty."); }
+        }
 
         public static string RangeInvalid(string rangeAddress)
         {
-            return "Invalid range address format (expected e.g. A1:F30): " + rangeAddress;
+            return DamagedWorkbook(
+                "Range reference \"" + rangeAddress + "\" has an invalid format.");
         }
 
         public static string RangeReversed(string rangeAddress)
         {
-            return "Invalid range address direction (expected top-left:bottom-right): " + rangeAddress;
+            return DamagedWorkbook(
+                "Range reference \"" + rangeAddress + "\" is in the wrong order.");
+        }
+
+        public static string RequestedRangeInvalid(string rangeAddress)
+        {
+            return "\"" + (rangeAddress ?? string.Empty)
+                + "\" is not a valid cell range. Enter it like this: A1:F30";
+        }
+
+        public static string RequestedRangeReversed(string rangeAddress)
+        {
+            return "\"" + (rangeAddress ?? string.Empty)
+                + "\" is in the wrong order. Enter the top-left cell first, like this: A1:F30";
+        }
+
+        public static string RequestedRangeOutOfBounds(
+            string rangeAddress, string coordinateKind, int maximum)
+        {
+            return "\"" + (rangeAddress ?? string.Empty)
+                + "\" is outside the worksheet. Excel's maximum " + coordinateKind
+                + " is " + maximum + ".";
         }
 
         // ---- Workbook / worksheet ----
 
-        public const string WorkbookPartMissing =
-            "The workbook part is missing (the .xlsx file may be corrupted).";
+        public static string WorkbookPartMissing
+        {
+            get { return DamagedWorkbook("The workbook part is missing."); }
+        }
 
         public static string SheetNotFound(string sheetName)
         {
-            return "Worksheet not found: \"" + sheetName + "\"";
+            return "The workbook has no worksheet named \"" + sheetName
+                + "\". If it was renamed, change the name back, or link the worksheet again.";
         }
 
         public const string SheetNameNotSpecified =
-            "Worksheet name is not specified.";
+            "This link has no worksheet name. Link the worksheet again.";
 
-        public static string SheetNamesFailed(string xlsxPath)
+        public static string WorkbookOpenFailed(string xlsxPath)
         {
-            return "Failed to list worksheets in: " + xlsxPath;
-        }
-
-        public static string ReadSheetFailed(string xlsxPath, string sheetName)
-        {
-            return "Failed to read workbook: " + xlsxPath + " (worksheet \"" + sheetName + "\")";
+            return "The workbook could not be opened. Check that it opens in Excel, then try again.\n"
+                + xlsxPath;
         }
 
         public const string ReadSheetFingerprintFailed =
-            "Failed to fingerprint the exact temporary workbook snapshot.";
+            "The workbook could not be read completely. Try again.";
 
         // ---- Workbook safety limits ----
 
         public static string WorkbookLimitExceeded(string limit, long actual, long maximum)
         {
-            return "The workbook exceeds the Excel Schedule Link safety limit for "
-                + limit + " (" + actual + "; maximum " + maximum + "). "
-                + "Use a smaller workbook or select a smaller worksheet range and try again.";
+            return WorkbookTooLargeOrComplex(
+                limit + ": " + actual + " (limit " + maximum + ")");
         }
 
         public static string ExcelDimensionExceeded(
             string subject, int rows, int columns, int maximumRows, int maximumColumns)
         {
-            return "The dimensions in " + subject + " are " + rows + " rows x " + columns
-                + " columns, which exceeds Excel's legal limit of " + maximumRows
-                + " rows x " + maximumColumns + " columns. Repair the workbook or select a "
-                + "valid worksheet or range and try again.";
+            return DamagedWorkbook(
+                "The dimensions in " + subject + " are " + rows + " rows x " + columns
+                + " columns; the maximum row is " + maximumRows
+                + " and the maximum column is " + maximumColumns + ".");
         }
 
         public static string ExcelCoordinateExceeded(
             string coordinateKind, long value, int maximum, string sheetName)
         {
-            return "The workbook contains an invalid " + coordinateKind + " coordinate ("
-                + value + ") in worksheet \"" + sheetName + "\". The maximum is "
-                + maximum + ". Select a valid worksheet or range and try again.";
+            return DamagedWorkbook(
+                "The workbook contains an invalid " + coordinateKind + " coordinate ("
+                + value + ") in worksheet \"" + sheetName + "\"; the maximum "
+                + coordinateKind + " is " + maximum + ".");
         }
 
         public static string InvalidColumnSpan(uint min, uint max, int maximum)
         {
-            return "The workbook contains an invalid column span (min=" + min + ", max="
-                + max + "). Column spans must stay between 1 and " + maximum
-                + ". Repair the workbook or select a different worksheet and try again.";
+            return DamagedWorkbook(
+                "The workbook contains an invalid column span (min=" + min + ", max="
+                + max + "); column spans must stay between 1 and " + maximum + ".");
         }
 
         public static string ZipCompressionRatioExceeded(string entryName, double maximum)
         {
-            return "The workbook ZIP entry \"" + entryName
-                + "\" has an unsafe compression ratio (maximum " + maximum
-                + ":1). Save the workbook again or use a trusted, smaller workbook.";
+            return DamagedWorkbook(
+                "ZIP entry \"" + entryName + "\" exceeds the allowed compression ratio ("
+                + maximum + ":1).");
         }
 
-        public const string ZipPreScanFailed =
-            "The workbook ZIP package could not be safely inspected before reading. "
-            + "Save the workbook again or use a trusted .xlsx file.";
+        public static string ZipPreScanFailed
+        {
+            get
+            {
+                return DamagedWorkbook(
+                    "The file could not be read as an .xlsx package. "
+                    + "A password-protected workbook also causes this.");
+            }
+        }
 
         public static string OpenXmlCharacterLimitExceeded(string subject, long maximum)
         {
-            return "The " + subject + " exceeds the Open XML character safety limit ("
-                + maximum + " characters per part). Save a smaller workbook or split the "
-                + "workbook into smaller files and try again.";
+            return WorkbookTooLargeOrComplex(
+                "The " + subject + " exceeds the Open XML character limit ("
+                + maximum + " per part).");
         }
 
         public static string ZipEntryMetadataInvalid(string entryName)
         {
-            return "The workbook ZIP entry \"" + entryName
-                + "\" has invalid size metadata. Save the workbook again or use a trusted .xlsx file.";
+            return DamagedWorkbook(
+                "ZIP entry uncompressed size metadata is invalid for \"" + entryName + "\".");
         }
 
         public static string WorksheetRelationshipMissing(string sheetName)
         {
-            return "Worksheet relationship is missing for worksheet \"" + sheetName + "\".";
+            return DamagedWorkbook(
+                "The worksheet relationship is missing for \"" + sheetName + "\".");
         }
 
         public static string WorksheetPartMissing(string sheetName)
         {
-            return "Worksheet content is missing for worksheet \"" + sheetName + "\".";
+            return DamagedWorkbook(
+                "Worksheet content is missing for \"" + sheetName + "\".");
         }
 
-        // ---- Temp copy ----
+        // ---- Temp copy / stored workbook path ----
 
-        public const string SourcePathNotSpecified =
-            "The .xlsx path is not specified.";
+        public static string SourcePathNotSpecified
+        {
+            get
+            {
+                return ExcelScheduleLink.Contracts.StoredWorkbookPathDisplay.Format(
+                    string.Empty,
+                    ExcelScheduleLink.Contracts.StoredWorkbookPathIssue.Empty);
+            }
+        }
 
         public static string SourceFileNotFound(string path)
         {
-            return "The .xlsx file was not found: " + path;
+            return "The workbook was not found. Check that it was not moved or renamed, "
+                + "and that its drive is connected.\n" + path;
         }
 
-        public static string TempCopyFailed(string path, int attempts)
+        public static string TempCopyFailed(string path)
         {
-            return "Failed to create a temporary copy of the .xlsx file after "
-                + attempts + " attempt(s): " + path;
+            return "The workbook could not be opened. Another program may be using it. "
+                + "Close it there, then try again.\n" + path;
         }
 
-        public static string SourceFileTooLarge(string path, long actual, long maximum)
+        public static string SourceFileTooLarge(string path, long actual)
         {
-            return "The .xlsx file is too large to read safely (" + actual
-                + " bytes; maximum " + maximum + "). Use a smaller workbook or split it "
-                + "into smaller files: " + path;
+            const double bytesPerMegabyte = 1024d * 1024d;
+            double actualMegabytes = Math.Ceiling(actual / bytesPerMegabyte * 10d) / 10d;
+            double limitMegabytes =
+                ExcelScheduleLink.Excel.OpenXml.Internal.WorkbookReadLimits.MaxSourceBytes
+                / bytesPerMegabyte;
+            return "The workbook is too large (" + actualMegabytes.ToString(
+                    "F1", CultureInfo.InvariantCulture) + " MB; the limit is "
+                + limitMegabytes.ToString("0.#", CultureInfo.InvariantCulture)
+                + " MB). Use a smaller workbook, or split it into smaller files.\n"
+                + path;
         }
 
         public static string InvalidSourcePath(
             string path, ExcelScheduleLink.Contracts.StoredWorkbookPathIssue issue)
         {
-            return "The workbook path was rejected before filesystem access ("
-                + issue + "): " + path;
+            return ExcelScheduleLink.Contracts.StoredWorkbookPathDisplay.Format(path, issue);
+        }
+
+        private static string WorkbookTooLargeOrComplex(string details)
+        {
+            return "The workbook is too large or too complex for Excel Schedule Link. "
+                + "Use a smaller workbook.\nDetails: "
+                + details;
+        }
+
+        private static string DamagedWorkbook(string details)
+        {
+            return "The workbook may be damaged. If you trust this file, open it in Excel "
+                + "and save it again, then try again.\nDetails: " + details;
         }
     }
 }

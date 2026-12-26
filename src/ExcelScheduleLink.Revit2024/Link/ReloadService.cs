@@ -32,7 +32,6 @@ namespace ExcelScheduleLink.Revit2024.Link
         public string ResolvedPath = string.Empty;
         public bool IsLegacy;
         public bool WidthWarning;
-        public bool UserConfirmed;
         public bool RollbackVerified;
         /// <summary>
         /// Fingerprint of the exact temporary snapshot parsed for this reload.
@@ -194,20 +193,19 @@ namespace ExcelScheduleLink.Revit2024.Link
                 Creator = creator,
                 ResolvedPath = xlsxPath,
                 IsLegacy = !storage.IsV2,
-                WidthWarning = widthWarning
+                WidthWarning = widthWarning,
+                KnownUnsafeBeforeReload = outcome.KnownAffectedBeforeReload
             }))
             {
                 outcome.Kind = ReloadResultKind.Cancelled;
-                outcome.Detail = UserMessages.ReloadCancelled;
                 return outcome;
             }
-            outcome.UserConfirmed = decision.Kind != ReloadDecisionKind.Proceed;
 
             // ---- One transaction: re-render + update link info; rollback on failure ----
             ModelMutationResult<HeaderTableRenderer.RenderResult> mutation =
                 ModelMutation.Run<HeaderTableRenderer.RenderResult>(
                     doc,
-                    "Reload Excel Worksheet",
+                    UserMessages.UndoReloadExcelWorksheet,
                     delegate (ModelMutationContext context)
                     {
                         ModelMutationLinkLoadResult loaded =
@@ -298,19 +296,13 @@ namespace ExcelScheduleLink.Revit2024.Link
                 {
                     return;
                 }
-                bool nothingChanged = observation
-                    == ScheduleIntegrityFlowDecisions.ReloadFailureTransactionObservation
-                        .NotStarted
-                    || observation
-                    == ScheduleIntegrityFlowDecisions.ReloadFailureTransactionObservation
-                        .RolledBack;
                 string owner;
                 CheckoutStatus status = WorksharingUtils.GetCheckoutStatus(
                     doc, schedule.Id, out owner);
                 if (status == CheckoutStatus.OwnedByOtherUser)
                 {
                     outcome.Detail = UserMessages.RepairOwnershipMessage(
-                        outcome.ScheduleName, owner, nothingChanged);
+                        outcome.ScheduleName, owner);
                 }
             }
             catch (Exception ex) when (!ModelMutation.IsFatalRegeneration(ex))

@@ -7,7 +7,7 @@ namespace ExcelScheduleLink.Revit2024.Link
     {
         public static bool Authorize(string server, string fullPath)
         {
-            TaskDialog dialog = new TaskDialog(UserMessages.DialogTitle);
+            TaskDialog dialog = ProductDialog.Create(UserMessages.DialogTitle);
             dialog.MainInstruction = UserMessages.NetworkPathApprovalInstruction(server);
             dialog.MainContent = UserMessages.NetworkPathApprovalContent(fullPath);
             dialog.AllowCancellation = true;

@@ -460,16 +460,32 @@ namespace ExcelScheduleLink.Contracts
         public int RepairFailed;
         public int RepairDeclined;
 
+        public string FormatStateLines()
+        {
+            return "Safe: " + Safe + "\n"
+                + "Unsafe: " + Unsafe + "\n"
+                + "Not checked: " + NotChecked;
+        }
+
         public string Format()
         {
-            return "Schedule style check finished.\n\n"
-                + "Safe: " + Safe + "\n"
-                + "Unsafe: " + Unsafe + "\n"
-                + "Not checked: " + NotChecked + "\n"
+            return "Check finished.\n\n"
+                + FormatStateLines() + "\n"
                 + "Repaired from workbook: " + RepairedFromWorkbook + "\n"
                 + "Rebuilt from current table: " + RebuiltFromCurrentTable + "\n"
                 + "Repair failed: " + RepairFailed + "\n"
-                + "Repair declined: " + RepairDeclined;
+                + "Skipped: " + RepairDeclined;
+        }
+
+        public bool HasRepairCounters
+        {
+            get
+            {
+                return RepairedFromWorkbook != 0
+                    || RebuiltFromCurrentTable != 0
+                    || RepairFailed != 0
+                    || RepairDeclined != 0;
+            }
         }
     }
 
@@ -477,7 +493,7 @@ namespace ExcelScheduleLink.Contracts
     public static class StyleIntegrityDisplay
     {
         public const string Safe = "Safe";
-        public const string Unsafe = "Unsafe - reload required";
+        public const string Unsafe = "Unsafe - do not open";
         public const string NotChecked = "Not checked - do not open";
 
         public static string For(StyleIntegrityState state)

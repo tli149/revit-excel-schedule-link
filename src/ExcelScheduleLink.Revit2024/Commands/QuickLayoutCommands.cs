@@ -47,7 +47,7 @@ namespace ExcelScheduleLink.Revit2024.Commands
             UIDocument uidoc = uiapp.ActiveUIDocument;
             if (uidoc == null)
             {
-                TaskDialog.Show(UserMessages.DialogTitle, UserMessages.NoActiveDocument);
+                ProductDialog.Show(UserMessages.DialogTitle, UserMessages.NoActiveDocument);
                 return Result.Cancelled;
             }
             Document doc = uidoc.Document;
@@ -55,7 +55,7 @@ namespace ExcelScheduleLink.Revit2024.Commands
             LayoutTarget target = LayoutService.ResolveTarget(uidoc);
             if (target.Kind != LayoutTargetKind.Resolved)
             {
-                TaskDialog.Show(UserMessages.DialogTitle, target.Message);
+                ProductDialog.Show(UserMessages.DialogTitle, target.Message);
                 return Result.Cancelled;
             }
             ViewSchedule schedule = target.Schedule;
@@ -63,13 +63,13 @@ namespace ExcelScheduleLink.Revit2024.Commands
             double[] currentFeet;
             if (!LayoutService.TryGetCurrentWidths(schedule, out currentFeet))
             {
-                TaskDialog.Show(
+                ProductDialog.Show(
                     UserMessages.DialogTitle, UserMessages.LayoutDimensionsReadFailed);
                 return Result.Cancelled;
             }
             if (currentFeet.Length == 0)
             {
-                TaskDialog.Show(UserMessages.DialogTitle, UserMessages.LayoutNoColumns);
+                ProductDialog.Show(UserMessages.DialogTitle, UserMessages.LayoutNoColumns);
                 return Result.Cancelled;
             }
 
@@ -79,7 +79,7 @@ namespace ExcelScheduleLink.Revit2024.Commands
                 string detail = candidates != null && !string.IsNullOrEmpty(candidates.Error)
                     ? candidates.Error
                     : UserMessages.LayoutNoCandidates;
-                TaskDialog.Show(UserMessages.DialogTitle, detail);
+                ProductDialog.Show(UserMessages.DialogTitle, detail);
                 return Result.Cancelled; // nothing changed
             }
 
@@ -98,7 +98,7 @@ namespace ExcelScheduleLink.Revit2024.Commands
             {
                 summary += "\n\n" + candidates.Note;
             }
-            TaskDialog.Show(UserMessages.DialogTitle, summary);
+            ProductDialog.Show(UserMessages.DialogTitle, summary);
 
             if (!applied.Success)
             {
@@ -125,7 +125,7 @@ namespace ExcelScheduleLink.Revit2024.Commands
                         {
                             Error = fit != null && !string.IsNullOrEmpty(fit.UserMessage)
                                 ? fit.UserMessage
-                                : UserMessages.LayoutFitContentReadFailed
+                                : UserMessages.LayoutFitContentReadFailed(true)
                         };
                     }
                     LengthUnitChoice unit = LayoutService.ResolveLengthUnit(doc);

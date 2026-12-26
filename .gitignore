@@ -29,6 +29,7 @@ SHA256SUMS.txt
 !/results/
 !/results/**/
 !/results/**/ManualCheck*.txt
+!/results/**/Revit_Acceptance_Card*.md
 
 # Local models, archives, and review scratch files
 *.zip

@@ -147,7 +147,7 @@ all-minimum or all-maximum column widths and warns that the total cannot be kept
 The Column Widths dialog uses the current candidate total and Quick Layout uses
 the live table total. The allocator protects number/date/code-like values when
 possible, reports wrapping or short merged cells, and displays an estimated
-comfortable width. Fit to Total is the explicit widening action. Restore Excel
+suggested table width. Fit to Total is the explicit widening action. Restore Excel
 Widths reads the current worksheet and can change the total. Column labels come
 from the topmost eligible single-column non-blank cell and are shown as a letter
 plus a short heading; merged title cells are skipped. Changed typed widths are

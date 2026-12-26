@@ -19,25 +19,19 @@ namespace ExcelScheduleLink.Revit2024.UI
     }
 
     /// <summary>
-    /// Plain data the dialog hands back to the command: candidate widths in
-    /// column order, the chosen reload policies and the requested action. The
-    /// dialog itself never touches Revit (no transaction, no ActiveView change).
+    /// The requested action and, after a successful closing apply, its message.
     /// </summary>
     internal sealed class LayoutDialogOutcome
     {
         public LayoutDialogAction Action = LayoutDialogAction.Cancelled;
-        public double[] CandidateFeet;
-        public ColumnWidthMode ReloadPolicy;
-        public RowHeightMode RowReloadPolicy;
-        public LayoutSourceSnapshot SourceSnapshot;
-        public FixedTotalFitResult FitContentDiagnostics;
+        public string AppliedMessage;
     }
 
     /// <summary>
     /// Column Widths dialog (design v0.8.0 10): a one-way modal that edits
     /// CANDIDATE values only. Fit Content / Distribute Evenly / Restore Excel
-    /// Widths / Fit to Total update the grid; nothing reaches the model until the
-    /// command applies the returned outcome.
+    /// Widths / Fit to Total update the grid. The command-supplied callback applies
+    /// candidates without transferring Revit ownership to the dialog.
     ///
     /// Each grid row keeps its immutable schedule column index in its Tag, and
     /// sorting/reordering is disabled, so candidates are rebuilt by column index
@@ -45,6 +39,13 @@ namespace ExcelScheduleLink.Revit2024.UI
     /// </summary>
     internal sealed class LayoutDialog : Form
     {
+        private enum LayoutApplyAttempt
+        {
+            Applied,
+            StillEditing,
+            Fatal
+        }
+
         private sealed class RowState
         {
             public int ColumnIndex;   // immutable identity of the schedule column
@@ -76,7 +77,10 @@ namespace ExcelScheduleLink.Revit2024.UI
         private bool _dirty;
         private bool _suppressEvents;
         private bool _updatingContentMinimum;
+        private bool _applying;
         private bool _fatalRegenerationFailure;
+        private bool _settingTargetTotal;
+        private bool _targetTotalTyped;
         private LayoutSourceSnapshot _sourceSnapshot;
         private FixedTotalFitResult _fitContentDiagnostics;
 
@@ -100,13 +104,7 @@ namespace ExcelScheduleLink.Revit2024.UI
             _restoreExcel = restoreExcelProvider;
             _applyNow = applyNowProvider;
             _columnCount = currentFeet != null ? currentFeet.Length : 0;
-            Outcome = new LayoutDialogOutcome
-            {
-                ReloadPolicy = currentMode,
-                RowReloadPolicy = currentRowMode == RowHeightMode.KeepManualHeights
-                    ? RowHeightMode.KeepManualHeights
-                    : RowHeightMode.UseDefaultHeights
-            };
+            Outcome = new LayoutDialogOutcome();
 
             // DPI: deliberately no AutoScaleMode and no explicit Font here. Doing
             // nothing about DPI - inheriting Revit's own awareness and WinForms'
@@ -172,9 +170,11 @@ namespace ExcelScheduleLink.Revit2024.UI
 
             Control[] found = Controls.Find("targetTotal", true);
             _targetTotal = found.Length > 0 ? (TextBox)found[0] : new TextBox();
+            _targetTotal.TextChanged += OnTargetTotalTextChanged;
+            _targetTotal.Leave += UpdateTargetTotalIfUntyped;
 
             LoadRows(currentFeet);
-            _targetTotal.Text = FormatDisplay(SumFeet()); // default target = current total
+            UpdateTargetTotalIfUntyped(this, EventArgs.Empty);
             UpdateStatus();
         }
 
@@ -447,7 +447,7 @@ namespace ExcelScheduleLink.Revit2024.UI
             Button distribute = MakeButton(UserMessages.LayoutDistributeEvenly, OnDistributeEvenly);
             tips.SetToolTip(distribute, UserMessages.LayoutDistributeTip);
             Button restore = MakeButton(UserMessages.LayoutRestoreExcel, OnRestoreExcel);
-            tips.SetToolTip(restore, UserMessages.LayoutRestoreTip);
+            tips.SetToolTip(restore, UserMessages.RestoreExcelWidthsTooltip);
             Button fitTotal = MakeButton(UserMessages.LayoutFitToTotal, OnFitToTotal);
             tips.SetToolTip(fitTotal, UserMessages.LayoutFitToTotalTip);
 
@@ -705,6 +705,7 @@ namespace ExcelScheduleLink.Revit2024.UI
                 }
             }
             _suppressEvents = false;
+            UpdateTargetTotalIfUntyped(this, EventArgs.Empty);
         }
 
         private double[] CurrentFeet()
@@ -772,6 +773,7 @@ namespace ExcelScheduleLink.Revit2024.UI
             _suppressEvents = false;
             MarkDirty(true);
             UpdateStatus();
+            UpdateTargetTotalIfUntyped(this, EventArgs.Empty);
         }
 
         private void OnFitContent(object sender, EventArgs e)
@@ -787,14 +789,15 @@ namespace ExcelScheduleLink.Revit2024.UI
             FitContentResult result = _fitContent(CurrentFeet());
             if (result != null && result.FatalRegenerationFailure)
             {
-                StopAfterFatalRegenerationFailure(result.UserMessage);
+                try { SetFatalRegenerationFailure(result.UserMessage); }
+                finally { CloseFatalOutcome(); }
                 return;
             }
             if (result == null || !result.Success || result.Feet == null)
             {
                 string message = result != null
                     && !string.IsNullOrEmpty(result.UserMessage)
-                    ? result.UserMessage : UserMessages.LayoutFitContentReadFailed;
+                    ? result.UserMessage : UserMessages.LayoutFitContentReadFailed(true);
                 SetStatus(message, true);
                 MessageBox.Show(this, message, UserMessages.DialogTitle,
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -837,7 +840,8 @@ namespace ExcelScheduleLink.Revit2024.UI
             ExcelWidthResult result = _restoreExcel();
             if (result != null && result.FatalRegenerationFailure)
             {
-                StopAfterFatalRegenerationFailure(result.UserMessage);
+                try { SetFatalRegenerationFailure(result.UserMessage); }
+                finally { CloseFatalOutcome(); }
                 return;
             }
             if (result == null || !result.Success)
@@ -857,18 +861,33 @@ namespace ExcelScheduleLink.Revit2024.UI
 
         private void OnFitToTotal(object sender, EventArgs e)
         {
-            string text = _targetTotal.Text != null ? _targetTotal.Text.Trim() : string.Empty;
-            double target;
-            bool ok = double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out target)
-                || double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out target);
-            if (!ok || double.IsNaN(target) || double.IsInfinity(target) || target <= 0.0)
+            double targetFeet;
+            if (!_targetTotalTyped)
             {
-                SetStatus(UserMessages.LayoutInvalidTarget2, true);
+                targetFeet = SumFeet();
+            }
+            else
+            {
+                string text = _targetTotal.Text != null ? _targetTotal.Text.Trim() : string.Empty;
+                double target;
+                bool ok = double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out target)
+                    || double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out target);
+                if (!ok || double.IsNaN(target) || double.IsInfinity(target) || target <= 0.0)
+                {
+                    SetStatus(UserMessages.LayoutInvalidTarget2, true);
+                    return;
+                }
+                targetFeet = LengthUnitHelper.ToFeet(target, _unit);
+            }
+
+            FitToTotalResult result = LayoutOps.FitToTotalFeet(CurrentFeet(), targetFeet);
+            if (result.Achievable && WidthsUnchanged(result.Feet, CurrentFeet()))
+            {
+                SetAllFeet(CurrentFeet());
+                UpdateFitContentStatus();
                 return;
             }
 
-            double targetFeet = LengthUnitHelper.ToFeet(target, _unit);
-            FitToTotalResult result = LayoutOps.FitToTotalFeet(CurrentFeet(), targetFeet);
             ClearFitContentFeedback();
             _sourceSnapshot = null;
             SetAllFeet(result.Feet);
@@ -879,7 +898,6 @@ namespace ExcelScheduleLink.Revit2024.UI
                 double reachable = 0.0;
                 foreach (double f in result.Feet) reachable += f;
                 SetStatus(UserMessages.LayoutFitToTotalNotReached(
-                    result.Reason ?? string.Empty,
                     LengthUnitHelper.FromFeet(reachable, _unit),
                     LengthUnitHelper.Label(_unit)), true);
             }
@@ -887,6 +905,20 @@ namespace ExcelScheduleLink.Revit2024.UI
             {
                 UpdateStatus();
             }
+        }
+
+        private void OnTargetTotalTextChanged(object sender, EventArgs e)
+        {
+            if (_settingTargetTotal) return;
+            _targetTotalTyped = !string.IsNullOrWhiteSpace(_targetTotal.Text);
+        }
+
+        private void UpdateTargetTotalIfUntyped(object sender, EventArgs e)
+        {
+            if (_targetTotalTyped) return;
+            _settingTargetTotal = true;
+            _targetTotal.Text = FormatDisplay(SumFeet());
+            _settingTargetTotal = false;
         }
 
         private void OnPolicyChanged(object sender, EventArgs e)
@@ -898,67 +930,35 @@ namespace ExcelScheduleLink.Revit2024.UI
             UpdateFitContentStatus();
         }
 
-        /// <summary>
-        /// Applies the current candidates immediately and stays open, so several
-        /// layouts can be compared against the real schedule. The command supplies
-        /// the callback and owns the re-verification plus the all-or-nothing
-        /// transaction; the dialog only passes values.
-        /// </summary>
         private void OnApplyNow(object sender, EventArgs e)
         {
-            if (_fatalRegenerationFailure) return;
-            if (_applyNow == null) return;
-            if (!ValidateBeforeApply()) return;
-
-            LayoutApplyResult result = _applyNow(
-                CurrentFeet(), CurrentPolicy(), CurrentRowPolicy(), _sourceSnapshot);
-            if (result == null) return;
-            if (result.FatalRegenerationFailure)
-            {
-                StopAfterFatalRegenerationFailure(result.UserMessage);
-                return;
-            }
-
-            if (result.Success)
-            {
-                _dirty = false; // already in the model; closing needs no prompt
-                _sourceSnapshot = null;
-                string appliedMessage = result.UserMessage;
-                string fitNotes = LengthUnitHelper.FitContentNotes(
-                    _fitContentDiagnostics, _unit, _columnHeadings);
-                if (!string.IsNullOrEmpty(fitNotes))
-                {
-                    appliedMessage += "\n\n" + fitNotes;
-                }
-                SetStatus(appliedMessage, false);
-            }
-            else
-            {
-                HighlightInvalidColumns(result.InvalidColumns);
-                SetStatus(result.UserMessage, true);
-                MessageBox.Show(this, result.UserMessage, UserMessages.DialogTitle,
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-        }
-
-        private void StopAfterFatalRegenerationFailure(string message)
-        {
-            // Revit's document is no longer legal to read after a regeneration
-            // failure. Close this dialog without asking about unsaved candidates;
-            // the command must return too.
-            _fatalRegenerationFailure = true;
+            string appliedMessage;
             try
             {
-                PrepareOutcome(LayoutDialogAction.Cancelled);
-                SetStatus(message, true);
-                MessageBox.Show(this, message, UserMessages.DialogTitle,
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                ApplyCurrentCandidates(out appliedMessage);
             }
             finally
             {
-                DialogResult = DialogResult.Cancel;
-                Close();
+                if (_fatalRegenerationFailure) CloseFatalOutcome();
             }
+        }
+
+        private void SetFatalRegenerationFailure(string message)
+        {
+            // Revit's document is no longer legal to read after a regeneration
+            // failure. The caller closes this dialog without asking about unsaved
+            // candidates; the command must return too.
+            _fatalRegenerationFailure = true;
+            PrepareOutcome(LayoutDialogAction.Cancelled);
+            SetStatus(message, true);
+            MessageBox.Show(this, message, UserMessages.DialogTitle,
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
+        private void CloseFatalOutcome()
+        {
+            DialogResult = DialogResult.Cancel;
+            Close();
         }
 
         private ColumnWidthMode CurrentPolicy()
@@ -977,17 +977,12 @@ namespace ExcelScheduleLink.Revit2024.UI
 
         private void OnApplyAndClose(object sender, EventArgs e)
         {
-            if (_fatalRegenerationFailure)
-            {
-                Finish(LayoutDialogAction.Cancelled);
-                return;
-            }
-            if (!ValidateBeforeApply()) return;
-            Finish(LayoutDialogAction.ApplyAndClose);
+            CloseAfterApply(LayoutDialogAction.ApplyAndClose);
         }
 
         private void OnOpenScheduleView(object sender, EventArgs e)
         {
+            if (_applying) return;
             if (_fatalRegenerationFailure)
             {
                 Finish(LayoutDialogAction.Cancelled);
@@ -1005,12 +1000,12 @@ namespace ExcelScheduleLink.Revit2024.UI
                 Finish(LayoutDialogAction.DiscardAndOpenSchedule);
                 return;
             }
-            if (!ValidateBeforeApply()) return;
-            Finish(LayoutDialogAction.ApplyAndOpenSchedule);
+            CloseAfterApply(LayoutDialogAction.ApplyAndOpenSchedule);
         }
 
         private void OnCloseClicked(object sender, EventArgs e)
         {
+            if (_applying) return;
             if (_fatalRegenerationFailure)
             {
                 Finish(LayoutDialogAction.Cancelled);
@@ -1028,17 +1023,23 @@ namespace ExcelScheduleLink.Revit2024.UI
                 Finish(LayoutDialogAction.DiscardAndClose);
                 return;
             }
-            if (!ValidateBeforeApply()) return;
-            Finish(LayoutDialogAction.ApplyAndClose);
+            CloseAfterApply(LayoutDialogAction.ApplyAndClose);
         }
 
         private void OnFormClosing(object sender, FormClosingEventArgs e)
         {
+            if (_applying)
+            {
+                e.Cancel = true;
+                return;
+            }
             if (_fatalRegenerationFailure)
             {
                 e.Cancel = false;
+                DialogResult = DialogResult.Cancel;
                 return;
             }
+            _grid.EndEdit();
             // The X button follows the same rules as Close.
             if (Outcome.Action != LayoutDialogAction.Cancelled || !_dirty) return;
             if (e.CloseReason != CloseReason.UserClosing) return;
@@ -1048,15 +1049,149 @@ namespace ExcelScheduleLink.Revit2024.UI
             if (answer == DialogResult.No)
             {
                 PrepareOutcome(LayoutDialogAction.DiscardAndClose);
+                DialogResult = DialogResult.OK;
                 return;
             }
-            if (!ValidateBeforeApply()) { e.Cancel = true; return; }
-            PrepareOutcome(LayoutDialogAction.ApplyAndClose);
+            LayoutApplyAttempt attempt;
+            string appliedMessage;
+            try
+            {
+                attempt = ApplyCurrentCandidates(out appliedMessage);
+            }
+            catch (Exception) when (_fatalRegenerationFailure)
+            {
+                DialogResult = DialogResult.Cancel;
+                e.Cancel = false;
+                return;
+            }
+            if (attempt == LayoutApplyAttempt.StillEditing)
+            {
+                e.Cancel = true;
+                return;
+            }
+            if (attempt == LayoutApplyAttempt.Fatal)
+            {
+                DialogResult = DialogResult.Cancel;
+                return;
+            }
+            PrepareOutcome(LayoutDialogAction.ApplyAndClose, appliedMessage);
+            DialogResult = DialogResult.OK;
+        }
+
+        private void CloseAfterApply(LayoutDialogAction action)
+        {
+            LayoutApplyAttempt attempt;
+            string appliedMessage;
+            try
+            {
+                attempt = ApplyCurrentCandidates(out appliedMessage);
+            }
+            finally
+            {
+                if (_fatalRegenerationFailure) CloseFatalOutcome();
+            }
+            if (attempt == LayoutApplyAttempt.StillEditing
+                || attempt == LayoutApplyAttempt.Fatal) return;
+            Finish(action, appliedMessage);
+        }
+
+        /// <summary>
+        /// Applied means the callback succeeded; StillEditing covers validation,
+        /// declined consent or refusal; Fatal means regeneration failed. This
+        /// method never closes the window because OnFormClosing calls it too.
+        /// </summary>
+        private LayoutApplyAttempt ApplyCurrentCandidates(out string appliedMessage)
+        {
+            appliedMessage = null;
+            if (_applying) return LayoutApplyAttempt.StillEditing;
+            if (_fatalRegenerationFailure)
+            {
+                return LayoutApplyAttempt.Fatal;
+            }
+            if (_applyNow == null) return LayoutApplyAttempt.StillEditing;
+            if (!ValidateBeforeApply()) return LayoutApplyAttempt.StillEditing;
+
+            _applying = true;
+            try
+            {
+                double[] feet = CurrentFeet();
+                ColumnWidthMode columnMode = CurrentPolicy();
+                RowHeightMode rowMode = CurrentRowPolicy();
+                LayoutSourceSnapshot sourceSnapshot = _sourceSnapshot;
+                Control focusedControl = FindFocusedControl(_root);
+                LayoutApplyResult result;
+                _root.Enabled = false;
+                try
+                {
+                    result = _applyNow(feet, columnMode, rowMode, sourceSnapshot);
+                }
+                finally
+                {
+                    _root.Enabled = true;
+                    if (focusedControl != null && !focusedControl.IsDisposed
+                        && focusedControl.CanFocus)
+                    {
+                        focusedControl.Focus();
+                    }
+                }
+
+                if (result == null) return LayoutApplyAttempt.StillEditing;
+                if (result.FatalRegenerationFailure)
+                {
+                    SetFatalRegenerationFailure(result.UserMessage);
+                    return LayoutApplyAttempt.Fatal;
+                }
+                if (!result.Success)
+                {
+                    HighlightInvalidColumns(result.InvalidColumns);
+                    SetStatus(result.UserMessage, true);
+                    MessageBox.Show(this, result.UserMessage, UserMessages.DialogTitle,
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return LayoutApplyAttempt.StillEditing;
+                }
+
+                _dirty = false;
+                _sourceSnapshot = null;
+                string message = result.UserMessage;
+                string fitNotes = LengthUnitHelper.FitContentNotes(
+                    _fitContentDiagnostics, _unit, _columnHeadings);
+                if (!string.IsNullOrEmpty(fitNotes)) message += "\n\n" + fitNotes;
+                appliedMessage = message;
+                SetStatus(message, false);
+                return LayoutApplyAttempt.Applied;
+            }
+            finally
+            {
+                _applying = false;
+            }
+        }
+
+        private static Control FindFocusedControl(Control parent)
+        {
+            if (parent.Focused) return parent;
+            foreach (Control child in parent.Controls)
+            {
+                if (child.ContainsFocus)
+                {
+                    return FindFocusedControl(child);
+                }
+            }
+            return null;
+        }
+
+        private static bool WidthsUnchanged(double[] left, double[] right)
+        {
+            if (left == null || right == null || left.Length != right.Length) return false;
+            for (int i = 0; i < left.Length; i++)
+            {
+                if (Math.Abs(left[i] - right[i]) > LayoutOps.Tolerance) return false;
+            }
+            return true;
         }
 
         private DialogResult AskUnsaved()
         {
-            return MessageBox.Show(this, UserMessages.LayoutUnsavedMain, UserMessages.LayoutUnsavedTitle,
+            return MessageBox.Show(this, UserMessages.LayoutUnsavedMain, UserMessages.DialogTitle,
                 MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
         }
 
@@ -1080,22 +1215,20 @@ namespace ExcelScheduleLink.Revit2024.UI
             return false;
         }
 
-        private void PrepareOutcome(LayoutDialogAction action)
+        private void PrepareOutcome(LayoutDialogAction action, string appliedMessage = null)
         {
             Outcome = new LayoutDialogOutcome
             {
                 Action = action,
-                CandidateFeet = CurrentFeet(),
-                ReloadPolicy = CurrentPolicy(),
-                RowReloadPolicy = CurrentRowPolicy(),
-                SourceSnapshot = _sourceSnapshot,
-                FitContentDiagnostics = _fitContentDiagnostics
+                AppliedMessage = action == LayoutDialogAction.ApplyAndClose
+                    || action == LayoutDialogAction.ApplyAndOpenSchedule
+                    ? appliedMessage : null
             };
         }
 
-        private void Finish(LayoutDialogAction action)
+        private void Finish(LayoutDialogAction action, string appliedMessage = null)
         {
-            PrepareOutcome(action);
+            PrepareOutcome(action, appliedMessage);
             DialogResult = action == LayoutDialogAction.Cancelled ? DialogResult.Cancel : DialogResult.OK;
             Close();
         }

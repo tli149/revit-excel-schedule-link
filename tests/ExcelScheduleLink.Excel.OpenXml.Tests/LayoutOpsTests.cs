@@ -87,6 +87,21 @@ namespace ExcelScheduleLink.Excel.OpenXml.Tests
         }
 
         [Fact]
+        public void FitToTotal_exact_current_total_preserves_each_width()
+        {
+            double[] current = { 0.317, 0.863, 1.241 };
+            double target = Sum(current);
+
+            var result = LayoutOps.FitToTotalFeet(current, target);
+
+            Assert.True(result.Achievable);
+            for (int i = 0; i < current.Length; i++)
+            {
+                Assert.InRange(Math.Abs(result.Feet[i] - current[i]), 0.0, Tol);
+            }
+        }
+
+        [Fact]
         public void FitToTotal_current_sum_zero_distributes_evenly()
         {
             var r = LayoutOps.FitToTotalFeet(new double[] { 0, 0, 0 }, 3.0);

@@ -25,14 +25,14 @@ namespace ExcelScheduleLink.Revit2024.Link
         {
             if (!CanStartExplicitRepair(doc, schedule, out string refusal))
             {
-                TaskDialog refusalDialog = new TaskDialog(UserMessages.DialogTitle);
+                TaskDialog refusalDialog = ProductDialog.Create(UserMessages.DialogTitle);
                 refusalDialog.MainInstruction = refusal;
                 AddReason(refusalDialog, unavailableReason);
                 refusalDialog.Show();
                 return Failed(refusal);
             }
 
-            TaskDialog dialog = new TaskDialog(UserMessages.DialogTitle);
+            TaskDialog dialog = ProductDialog.Create(UserMessages.DialogTitle);
             dialog.MainInstruction = UserMessages.FallbackInstruction;
             dialog.MainContent = UserMessages.FallbackContent
                 + (doc.IsDetached
@@ -64,7 +64,7 @@ namespace ExcelScheduleLink.Revit2024.Link
             {
                 RepairAttemptOutcome failed = repair
                     ?? Failed(UserMessages.FallbackSnapshotFailedInstruction);
-                TaskDialog.Show(UserMessages.DialogTitle,
+                ProductDialog.Show(UserMessages.DialogTitle,
                     string.IsNullOrEmpty(failed.Detail)
                         ? UserMessages.FallbackSnapshotFailedInstruction
                         : failed.Detail);
@@ -76,8 +76,8 @@ namespace ExcelScheduleLink.Revit2024.Link
             if (after == null || after.State != StyleIntegrityState.Healthy)
             {
                 repair.Success = false;
-                repair.Detail = UserMessages.FallbackPostRepairFailed;
-                TaskDialog.Show(UserMessages.DialogTitle, repair.Detail);
+                repair.Detail = UserMessages.PostChangeStyleCheckNotHealthy;
+                ProductDialog.Show(UserMessages.DialogTitle, repair.Detail);
                 return repair;
             }
             return repair;
@@ -141,33 +141,25 @@ namespace ExcelScheduleLink.Revit2024.Link
             bool reviewRepairs = suppliedReviewSet;
             if (!suppliedReviewSet)
             {
-                // The fresh state summary is shown before any repair decision.
-                // Its repair counters are deliberately zero because no mutation
-                // has happened yet. When there is something to repair, the
-                // summary is part of the repair question itself; a separate
-                // "check finished" dialog would interrupt the choice and make
-                // the repair flow harder to complete.
-                if (affected.Count == 0)
+                // When there is something to repair, the fresh state counts are
+                // part of the repair question. When there is nothing, the
+                // caller's final summary is the only dialog.
+                if (affected.Count > 0)
                 {
-                    TaskDialog.Show(UserMessages.DialogTitle,
-                        UserMessages.CheckAndRepairSummary(freshSummary, null));
-                }
-                else
-                {
-                    TaskDialog dialog = new TaskDialog(UserMessages.DialogTitle);
+                    TaskDialog dialog = ProductDialog.Create(UserMessages.DialogTitle);
                     dialog.MainInstruction = UserMessages.BulkRepairInstruction(affected.Count);
-                    dialog.MainContent = UserMessages.BulkRepairContent(affected.Count)
-                        + "\n\n" + UserMessages.CheckAndRepairSummary(freshSummary, null);
+                    dialog.MainContent = UserMessages.BulkRepairContent()
+                        + "\n\n" + UserMessages.CheckAndRepairScanSummary(freshSummary);
                     dialog.AllowCancellation = true;
                     dialog.CommonButtons = TaskDialogCommonButtons.Cancel;
                     dialog.AddCommandLink(
                         TaskDialogCommandLinkId.CommandLink1,
                         UserMessages.ReviewRepairsOneAtATime,
-                        UserMessages.ReviewRepairsOneAtATimeHint);
+                        UserMessages.RepairReviewHint);
                     dialog.AddCommandLink(
                         TaskDialogCommandLinkId.CommandLink2,
                         UserMessages.BulkRepairClose,
-                        string.Empty);
+                        UserMessages.BulkRepairCloseHint);
                     dialog.DefaultButton = TaskDialogResult.CommandLink2;
                     reviewRepairs = dialog.Show() == TaskDialogResult.CommandLink1;
                 }
@@ -207,7 +199,7 @@ namespace ExcelScheduleLink.Revit2024.Link
                         outcome.Summary,
                         ScheduleIntegrityFlowDecisions.BulkRepairOutcome.Failed);
                     outcome.Details.Add(UserMessages.RepairFailed(schedule.Name));
-                    TaskDialog.Show(UserMessages.DialogTitle, refusal);
+                    ProductDialog.Show(UserMessages.DialogTitle, refusal);
                     continue;
                 }
 
@@ -219,7 +211,7 @@ namespace ExcelScheduleLink.Revit2024.Link
                     outcome.FatalRegenerationFailure = true;
                     if (reload.IsFatalRegenerationFailure)
                     {
-                        TaskDialog.Show(UserMessages.DialogTitle, reload.Detail);
+                        ProductDialog.Show(UserMessages.DialogTitle, reload.Detail);
                     }
                     return outcome;
                 }
@@ -328,20 +320,20 @@ namespace ExcelScheduleLink.Revit2024.Link
 
         private static bool ReviewOneSchedule(Document doc, ViewSchedule schedule)
         {
-            TaskDialog dialog = new TaskDialog(UserMessages.DialogTitle);
+            TaskDialog dialog = ProductDialog.Create(UserMessages.DialogTitle);
             dialog.MainInstruction = UserMessages.ReviewRepairInstruction(schedule.Name);
             dialog.MainContent = UserMessages.ReviewRepairContent(
-                schedule.Name, doc != null && doc.IsDetached);
+                doc != null && doc.IsDetached);
             dialog.AllowCancellation = true;
             dialog.CommonButtons = TaskDialogCommonButtons.Cancel;
             dialog.AddCommandLink(
                 TaskDialogCommandLinkId.CommandLink1,
                 UserMessages.ReviewRepairReload,
-                UserMessages.ActivationReloadFromWorkbookHint);
+                UserMessages.ReviewRepairReloadHint);
             dialog.AddCommandLink(
                 TaskDialogCommandLinkId.CommandLink2,
                 UserMessages.ReviewRepairSkip,
-                string.Empty);
+                UserMessages.ReviewRepairSkipHint);
             dialog.DefaultButton = TaskDialogResult.CommandLink2;
             return dialog.Show() == TaskDialogResult.CommandLink1;
         }
@@ -386,10 +378,10 @@ namespace ExcelScheduleLink.Revit2024.Link
                     refusal = UserMessages.ReadOnlyFileRepairMessage;
                     return false;
                 case ScheduleIntegrityFlowDecisions.ExplicitRepairDocumentDecision.RefuseWorksharedNotEditable:
-                    // No transaction was started, so this message may truthfully
-                    // include the unchanged-model sentence.
+                    // This refusal happens before the service starts a transaction,
+                    // so the unchanged-model sentence is truthful.
                     refusal = UserMessages.RepairOwnershipMessage(
-                        schedule.Name, owner, true);
+                        schedule.Name, owner);
                     return false;
             }
             return true;

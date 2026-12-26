@@ -38,7 +38,7 @@ namespace ExcelScheduleLink.Revit2024.Commands
             UIDocument uidoc = uiapp.ActiveUIDocument;
             if (uidoc == null)
             {
-                TaskDialog.Show(UserMessages.DialogTitle, UserMessages.NoActiveDocument);
+                ProductDialog.Show(UserMessages.DialogTitle, UserMessages.NoActiveDocument);
                 return Result.Cancelled;
             }
             Document doc = uidoc.Document;
@@ -69,7 +69,7 @@ namespace ExcelScheduleLink.Revit2024.Commands
                 PathResolver.AuthorizeUserSelectedPath(xlsxPath);
             if (selectedPath == null || !selectedPath.IsResolved)
             {
-                TaskDialog.Show(
+                ProductDialog.Show(
                     UserMessages.DialogTitle,
                     PathResolver.DescribeFailure(null, selectedPath));
                 return Result.Cancelled;
@@ -144,7 +144,7 @@ namespace ExcelScheduleLink.Revit2024.Commands
             }
             catch (ExcelReadException ex)
             {
-                TaskDialog.Show(UserMessages.DialogTitle, UserMessages.ReadFailed(ex.Message));
+                ProductDialog.Show(UserMessages.DialogTitle, UserMessages.ReadFailed(ex.Message));
                 return Result.Cancelled; // nothing was changed in the model
             }
 
@@ -164,7 +164,7 @@ namespace ExcelScheduleLink.Revit2024.Commands
             ModelMutationResult<HeaderTableRenderer.RenderResult> mutation =
                 ModelMutation.Run<HeaderTableRenderer.RenderResult>(
                     doc,
-                    "Link Excel Worksheet",
+                    UserMessages.UndoLinkExcelWorksheet,
                     delegate (ModelMutationContext context)
                     {
                         schedule = ScheduleFactory.Create(doc, baseName);
@@ -179,7 +179,7 @@ namespace ExcelScheduleLink.Revit2024.Commands
             {
                 ModelMutationFailure failure = ModelMutationFailure.Describe(
                     mutation, ModelMutationOperation.Link);
-                TaskDialog.Show(UserMessages.DialogTitle,
+                ProductDialog.Show(UserMessages.DialogTitle,
                     failure.Message);
                 return Result.Failed;
             }
@@ -203,7 +203,7 @@ namespace ExcelScheduleLink.Revit2024.Commands
                 renderResult.ColumnWidthsRejected,
                 scheduleName: schedule.Name,
                 rowsMayHideText: renderResult.RowsMayHideText);
-            TaskDialog.Show(UserMessages.DialogTitle, summary);
+            ProductDialog.Show(UserMessages.DialogTitle, summary);
             return Result.Succeeded;
         }
 
@@ -218,7 +218,7 @@ namespace ExcelScheduleLink.Revit2024.Commands
         /// </summary>
         private static DuplicateChoice AskAboutDuplicate(string existingScheduleName)
         {
-            TaskDialog dialog = new TaskDialog(UserMessages.DialogTitle);
+            TaskDialog dialog = ProductDialog.Create(UserMessages.DialogTitle);
             dialog.MainInstruction = UserMessages.DuplicateLinkInstruction(existingScheduleName);
             dialog.MainContent = UserMessages.DuplicateLinkContent;
             dialog.AllowCancellation = true;

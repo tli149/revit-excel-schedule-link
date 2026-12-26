@@ -43,7 +43,7 @@ For each workbook (copy this block if you tried more than one):
 | Task | Worked? | Notes |
 |---|---|---|
 | Install via the script | ☐ yes ☐ no | |
-| Link a worksheet (used range) | ☐ yes ☐ no | |
+| Link a worksheet (whole worksheet) | ☐ yes ☐ no | |
 | Link with a cell range (e.g. A1:F30) | ☐ yes ☐ no ☐ didn't try | |
 | Place the schedule on a sheet | ☐ yes ☐ no | |
 | Print / PDF the sheet | ☐ yes ☐ no ☐ didn't try | |

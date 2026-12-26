@@ -304,7 +304,7 @@ namespace ExcelScheduleLink.Excel.OpenXml.Internal
                 int firstColumn;
                 int lastRow;
                 int lastColumn;
-                CellReference.ParseRange(
+                CellReference.ParseRequestedRange(
                     rangeAddress, out firstRow, out firstColumn, out lastRow, out lastColumn);
                 ValidateExcelDimensions(
                     lastRow - firstRow + 1, lastColumn - firstColumn + 1,

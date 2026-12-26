@@ -56,7 +56,8 @@ namespace ExcelScheduleLink.Excel.OpenXml.Internal
             {
                 int lastRow;
                 int lastCol;
-                CellReference.ParseRange(rangeAddress, out originRow, out originCol, out lastRow, out lastCol);
+                CellReference.ParseRequestedRange(
+                    rangeAddress, out originRow, out originCol, out lastRow, out lastCol);
                 sourceRowCount = lastRow - originRow + 1;
                 sourceColumnCount = lastCol - originCol + 1;
                 WorkbookReadLimits.GetBoundedOutputDimensions(

@@ -8,7 +8,7 @@ view and update it with one click when the workbook changes.
 
 ![An Excel worksheet and the same table as a Revit 2024 schedule view](docs/images/excel-to-revit.png)
 
-> **Status: Pilot (0.10.1).** Works with **Autodesk Revit 2024 only**. Try it on
+> **Status: Pilot (0.11.0).** Works with **Autodesk Revit 2024 only**. Try it on
 > a copy of a project first, keep backups, and check results before you save or
 > sync. This is a personal project maintained in spare time; there is no
 > guaranteed support.
@@ -33,7 +33,7 @@ view and update it with one click when the workbook changes.
   heights where possible and reports rows Revit could not keep. Wrapped text may
   still be hidden.
 - **Link Manager** — see every link in the model in one six-column register,
-  with source and integrity status, reload controls, and repair controls. Layout
+  with workbook and safety status, reload controls, and repair controls. Layout
   and reload policies are managed in Column Widths; Manager has no settings
   editor.
 - **Read-only and careful** — the add-in never writes to your workbook. It can
@@ -57,7 +57,7 @@ calculations in Excel and need them on Revit sheets.
 ## Install
 
 1. Go to **[Releases](../../releases)** and download
-   `ExcelScheduleLink_v0.10.1.zip` from **Assets**. The green **Code → Download ZIP**
+   `ExcelScheduleLink_v0.11.0.zip` from **Assets**. The green **Code → Download ZIP**
    button gives you the source code, not the add-in.
 2. Right-click the ZIP → **Properties** → tick **Unblock** → **OK**.
 3. Extract it and run `scripts\install-revit2024.ps1` (right-click → **Run

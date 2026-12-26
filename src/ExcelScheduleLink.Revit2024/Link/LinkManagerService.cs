@@ -64,7 +64,8 @@ namespace ExcelScheduleLink.Revit2024.Link
                         ? info.AbsolutePath
                         : info.RelativePath,
                     SourceFound = resolution != null && resolution.IsResolved,
-                    RangeText = info.RangeMode == RangeMode.Explicit ? info.RangeAddress : "(used range)"
+                    RangeText = info.RangeMode == RangeMode.Explicit
+                        ? info.RangeAddress : UserMessages.ManagerAllCells
                 };
                 if (integrityResults != null)
                 {
@@ -96,20 +97,17 @@ namespace ExcelScheduleLink.Revit2024.Link
                 }
                 else if (!row.SourceFound)
                 {
-                    row.StatusDisplay = UserMessages.ManagerStatusMissing
-                        + "; " + (storage.IsV2
-                            ? UserMessages.ManagerStatusProtected
-                            : UserMessages.ManagerStatusLegacy);
+                    row.StatusDisplay = UserMessages.ManagerStatusMissing;
                 }
                 else if (!storage.IsV2)
                 {
-                    row.StatusDisplay = UserMessages.ManagerStatusLegacy;
+                    row.StatusDisplay = UserMessages.ManagerStatusConfirmOnReload;
                 }
                 else
                 {
                     row.StatusDisplay = string.IsNullOrEmpty(info.LastAcceptedSourceSha256)
-                        ? UserMessages.ManagerStatusProtectedBaselineUnknown
-                        : UserMessages.ManagerStatusProtected;
+                        ? UserMessages.ManagerStatusConfirmOnReload
+                        : UserMessages.ManagerStatusFound;
                 }
                 rows.Add(row);
             }

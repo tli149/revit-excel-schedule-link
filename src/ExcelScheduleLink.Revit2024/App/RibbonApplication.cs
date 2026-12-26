@@ -110,7 +110,7 @@ namespace ExcelScheduleLink.Revit2024.App
 
             AddPulldownItem(quick, asm, "ESL_RestoreWidths", UserMessages.RibbonRestoreWidthsText,
                 CommandsNamespace + "RestoreExcelWidthsCommand",
-                UserMessages.RibbonRestoreWidthsTooltip, UserMessages.RibbonRestoreWidthsLong,
+                UserMessages.RestoreExcelWidthsTooltip, UserMessages.RibbonRestoreWidthsLong,
                 "restorewidths_32.png", "restorewidths_16.png", availability);
         }
 

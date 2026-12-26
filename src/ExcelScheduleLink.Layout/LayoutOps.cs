@@ -459,6 +459,44 @@ namespace ExcelScheduleLink.Layout
 
         // ----------------------------------------------------- Fixed-total fit
 
+        /// <summary>
+        /// Splits the current total width among the columns again so the text
+        /// needs few estimated lines. A total that is in range stays the same,
+        /// within <see cref="Tolerance"/>.
+        ///
+        /// The range is the column count times the minimum and maximum widths
+        /// in <paramref name="measurements"/>. Outside it, every column gets the
+        /// minimum or the maximum width, so the total changes. Stage is then
+        /// OutOfRange but CanApply is still true: check Stage as well before
+        /// applying the result.
+        ///
+        /// When the comfortable widths fit in the total, every column gets at
+        /// least its comfortable width. The surplus is shared by text weight,
+        /// up to the maximum width.
+        ///
+        /// When they do not fit, protected columns (mostly numbers, dates or
+        /// codes) keep the width their values need, up to the maximum, and no
+        /// column goes below the minimum. If the total cannot cover both, the
+        /// protected columns share what the minimum widths leave. The starting
+        /// split cuts the largest comfortable widths first. A bounded search
+        /// then moves width between columns. It prefers, in order: a lower sum of
+        /// estimated row line counts, fewer lines in the tallest row, less missing
+        /// width in cells that span columns, and widths closer to comfortable.
+        ///
+        /// The result never has a higher line sum than the starting split. It is not
+        /// guaranteed to be the best split, and line counts are estimates, not
+        /// Revit row heights.
+        ///
+        /// Stage is Comfortable when the widths meet every measured need, and
+        /// Constrained when they do not; both can be applied.
+        /// ProtectionFailedColumns lists protected columns that are too narrow
+        /// for their values. UnmetMerges lists cells spanning several columns
+        /// that are too narrow for their text.
+        ///
+        /// A negative or non-finite total, or a table with no columns, returns
+        /// empty Feet with CanApply false. Null measurements throw
+        /// ArgumentNullException.
+        /// </summary>
         public static FixedTotalFitResult FitContentToTotal(
             FitContentMeasurements measurements, double currentTotalFeet)
         {

@@ -48,9 +48,14 @@ namespace ExcelScheduleLink.Revit2024.Link
     internal sealed class SnapshotReadOutcome
     {
         public HeaderTableSnapshot Snapshot;
+        public bool TransactionStarted;
         public bool RollbackVerified;
         public string Detail = string.Empty;
         public bool Success { get { return Snapshot != null && RollbackVerified; } }
+        public bool NothingChanged
+        {
+            get { return !TransactionStarted || RollbackVerified; }
+        }
     }
 
     /// <summary>
@@ -60,8 +65,7 @@ namespace ExcelScheduleLink.Revit2024.Link
     /// </summary>
     internal static class ScheduleRepairService
     {
-        internal const string RepairTransactionName =
-            "Excel Schedule Link - Rebuild Unsafe Schedule";
+        internal const string RepairTransactionName = UserMessages.UndoRebuildExcelSchedule;
 
         public static SnapshotReadOutcome CaptureSnapshotWithRolledBackTransaction(
             Document doc, ViewSchedule schedule)
@@ -74,7 +78,7 @@ namespace ExcelScheduleLink.Revit2024.Link
             }
             if (doc.IsReadOnly)
             {
-                outcome.Detail = UserMessages.AutomaticReadOnlyMessage;
+                outcome.Detail = UserMessages.SnapshotReadOnlyDetail;
                 return outcome;
             }
             if (doc.IsModifiable)
@@ -86,7 +90,6 @@ namespace ExcelScheduleLink.Revit2024.Link
             using (Transaction transaction = new Transaction(doc,
                 "Excel Schedule Link - Read Current Table"))
             {
-                bool started = false;
                 try
                 {
                     if (transaction.Start() != TransactionStatus.Started)
@@ -94,7 +97,7 @@ namespace ExcelScheduleLink.Revit2024.Link
                         outcome.Detail = "The current-table read transaction did not start.";
                         return outcome;
                     }
-                    started = true;
+                    outcome.TransactionStarted = true;
                     if (!doc.IsModifiable)
                     {
                         outcome.Detail = "The document was not modifiable after the read transaction started.";
@@ -109,7 +112,7 @@ namespace ExcelScheduleLink.Revit2024.Link
                 }
                 finally
                 {
-                    if (started)
+                    if (outcome.TransactionStarted)
                     {
                         TransactionStatus? final =
                             TransactionRollback.RollBackIfStarted(transaction);
@@ -117,7 +120,13 @@ namespace ExcelScheduleLink.Revit2024.Link
                         if (!outcome.RollbackVerified)
                         {
                             outcome.Snapshot = null;
-                            outcome.Detail = UserMessages.RollbackCompletionNotVerified;
+                            if (string.IsNullOrEmpty(outcome.Detail))
+                            {
+                                string status = final.HasValue
+                                    ? final.Value.ToString() : "unavailable";
+                                outcome.Detail = "The read transaction rollback status was "
+                                    + status + ".";
+                            }
                         }
                     }
                 }
@@ -132,14 +141,10 @@ namespace ExcelScheduleLink.Revit2024.Link
                 CaptureSnapshotWithRolledBackTransaction(doc, schedule);
             if (!read.Success)
             {
-                string snapshotDetail = string.IsNullOrEmpty(read.Detail)
-                    || read.Detail == UserMessages.RollbackCompletionNotVerified
-                    ? string.Empty
-                    : "\n\n" + read.Detail;
                 return Failed(
                     UserMessages.FallbackSnapshotFailedInstruction + "\n\n"
-                    + UserMessages.FallbackSnapshotFailureContent(read.RollbackVerified)
-                    + snapshotDetail, false, false);
+                    + UserMessages.FallbackSnapshotFailureContent(
+                        read.NothingChanged, read.Detail), false, false);
             }
 
             // A detached document reports IsReadOnlyFile although it is the

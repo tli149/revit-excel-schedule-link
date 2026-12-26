@@ -92,7 +92,7 @@ namespace ExcelScheduleLink.Revit2024.Link
                         {
                             result.Failed++;
                             result.Details.Add(
-                                UserMessages.ManagerReloadAllPostRepairNotHealthy(
+                                UserMessages.ManagerReloadAllPostChangeStyleCheckNotHealthy(
                                     row.ScheduleName));
                             break;
                         }

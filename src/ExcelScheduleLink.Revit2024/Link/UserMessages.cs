@@ -28,153 +28,141 @@ namespace ExcelScheduleLink.Revit2024.Link
 
         public static string NetworkPathApprovalContent(string fullPath)
         {
-            return "Excel Schedule Link is about to access this network workbook:\n\n"
+            return "This model links to a workbook on this server:\n"
                 + (fullPath ?? string.Empty) + "\n\n"
-                + "Allow only if you trust this server. The approval is stored for "
-                + "this Windows user on this computer and is not stored in the Revit model.";
+                + "Allow access only if you trust this server. Contacting an unknown server can send it "
+                + "information about your Windows sign-in.\n\n"
+                + "If you cancel, the workbook will not be opened.";
         }
 
         public const string NetworkPathApprovalAllow = "Allow access";
         public const string NetworkPathApprovalAllowHint =
-            "Approve this server and continue with the workbook action.";
+            "Continues, and does not ask about this server again on this computer.";
 
         public static string NetworkAccessCancelled(string fullPath)
         {
-            return "Network workbook access was canceled. No filesystem access was attempted for:\n"
-                + (fullPath ?? string.Empty) + "\n\nNo model transaction was started.";
+            return "The workbook was not opened, because access to its server was not allowed.\n"
+                + (fullPath ?? string.Empty) + "\n\n" + NothingChanged;
         }
 
         public static string NetworkAccessNotApproved(string server, string fullPath)
         {
-            return "The network workbook was not accessed because server \\\\"
-                + (server ?? string.Empty) + " has not been approved.\n\nPath: "
-                + (fullPath ?? string.Empty) + "\n\nNo model transaction was started.";
+            return "The workbook was not opened, because access to "
+                + @"\\" + (server ?? string.Empty)
+                + " has not been allowed. To allow it, try again "
+                + "and choose " + NetworkPathApprovalAllow + ".\n"
+                + (fullPath ?? string.Empty) + "\n\n" + NothingChanged;
         }
 
         public static string StoredWorkbookPathRejected(
             string path, ExcelScheduleLink.Contracts.StoredWorkbookPathIssue issue)
         {
-            string reason;
-            switch (issue)
-            {
-                case ExcelScheduleLink.Contracts.StoredWorkbookPathIssue.DeviceNamespace:
-                    reason = "Windows device namespaces are not allowed.";
-                    break;
-                case ExcelScheduleLink.Contracts.StoredWorkbookPathIssue.WrongExtension:
-                    reason = "Only .xlsx workbook paths are allowed.";
-                    break;
-                case ExcelScheduleLink.Contracts.StoredWorkbookPathIssue.TooLong:
-                    reason = "The path is longer than the supported path/string limit.";
-                    break;
-                case ExcelScheduleLink.Contracts.StoredWorkbookPathIssue.NetworkNotApproved:
-                    reason = "The network server has not been approved.";
-                    break;
-                case ExcelScheduleLink.Contracts.StoredWorkbookPathIssue.Empty:
-                    reason = "The stored path is empty.";
-                    break;
-                default:
-                    reason = "The path format is invalid.";
-                    break;
-            }
-            return "The stored workbook path was rejected before filesystem access. "
-                + reason + "\n\nPath: " + (path ?? string.Empty)
-                + "\n\nNo model transaction was started.";
+            return ExcelScheduleLink.Contracts.StoredWorkbookPathDisplay.Format(path, issue)
+                + "\n\n" + NothingChanged;
         }
 
         // ---- Link dialog ----
         public const string LinkDialogTitle = "Link Excel Worksheet";
-        public const string LinkDialogSourceLabel = "Source:";
+        public const string LinkDialogSourceLabel = "Workbook:";
         public const string LinkDialogWorksheetLabel = "Worksheet:";
         public const string LinkDialogRangeLabel = "Cell range (optional):";
         public const string LinkDialogRangeHint =
-            "Example: A1:F30. Leave empty to read the whole used range.";
+            "Example: A1:F30. Leave empty to link the whole worksheet.";
         public const string LinkDialogOk = "Link Worksheet";
         public const string LinkDialogCancel = "Cancel";
 
+        public const string NothingChanged = "Nothing was changed.";
+        public const string ChangesMayRemain =
+            "Some changes may remain in the model. Close the model without saving, then open it again.";
+
         public static string ReadFailed(string detail)
         {
-            return "Failed to read the Excel workbook.\n\n" + detail
-                + "\n\nNo model transaction was started; the Revit model was not touched.";
+            return "The Excel workbook could not be read. " + NothingChanged
+                + "\n\n" + (detail ?? string.Empty);
         }
 
-        public const string RollbackCompletionNotVerified =
-            "Rollback completion could not be verified.";
-
         public const string RegenerationFailure =
-            "Revit reported a regeneration failure. The change was abandoned.\n\n"
-            + "Close this model without saving, then reopen it before continuing.";
+            "Revit could not finish updating the model (regeneration failure).\n"
+            + "Close the model without saving, then open it again before you continue.";
 
         public const string BodyColumnWidthSyncCause =
             "Revit could not match the schedule's body column to the table width.";
 
         public const string UnsafeStyleValidationCause =
-            "The rendered schedule failed style-integrity validation.";
+            "The rebuilt table did not pass the safety check.";
+
+        public const string SnapshotReadOnlyDetail = "The model is read-only.";
 
         public const string RowFitCalibrationFailed =
             "The calibration transaction did not complete.";
 
-        public static string RolledBack(bool rollbackVerified)
+        private static string ChangeOutcome(bool nothingChanged)
         {
-            return rollbackVerified
-                ? "The whole transaction was rolled back; nothing was changed in the Revit model."
-                : RollbackCompletionNotVerified;
+            return nothingChanged ? NothingChanged : ChangesMayRemain;
         }
 
         public static string MutationHeader(
-            ModelMutationOperation operation, string failedAt)
+            ModelMutationOperation operation, string failureHeader)
         {
             switch (operation)
             {
                 case ModelMutationOperation.Link:
-                    return "Failed to create the linked schedule.";
+                    return "The linked schedule could not be created.";
                 case ModelMutationOperation.Reload:
-                    return "Reload failed.";
+                    return "The schedule could not be reloaded.";
                 case ModelMutationOperation.Repair:
                     return FallbackSnapshotFailedInstruction;
                 case ModelMutationOperation.Layout:
-                    return string.IsNullOrEmpty(failedAt)
-                        ? "Setting column widths failed."
-                        : "Setting column widths failed at " + failedAt + ".";
+                    return string.IsNullOrEmpty(failureHeader)
+                        ? "The column widths could not be changed."
+                        : failureHeader;
                 default:
                     throw new ArgumentOutOfRangeException("operation");
             }
         }
 
+        public static string LayoutColumnWidthFailed(string columnKey)
+        {
+            return "The width of column " + columnKey + " could not be changed.";
+        }
+
+        public const string LayoutSettingsSaveFailed =
+            "The reload settings could not be saved.";
+
         public static string MutationRolledBackFailure(
             ModelMutationOperation operation, string cause,
-            bool rollbackVerified, string failedAt)
+            bool nothingChanged, string failureHeader)
         {
-            return AppendMutationCause(
-                MutationHeader(operation, failedAt) + " "
-                    + RolledBack(rollbackVerified), cause);
+            return WithDetails(
+                MutationHeader(operation, failureHeader) + " "
+                    + ChangeOutcome(nothingChanged), cause);
         }
 
-        public static string MutationStartWithoutModelChanges(
-            ModelMutationOperation operation, string status, string cause)
-        {
-            return AppendMutationCause(
-                StartTransactionNotAllowed(operation, status)
-                    + ". No model changes were attempted.", cause);
-        }
-
-        public static string MutationStartWithRollback(
+        public static string MutationStartFailure(
             ModelMutationOperation operation, string status,
-            bool rollbackVerified, string cause)
+            string cause, bool nothingChanged)
         {
-            return AppendMutationCause(
-                MutationHeader(operation, null) + " "
-                    + RolledBack(rollbackVerified) + "\n\n"
-                    + StartTransactionNotAllowed(operation, status) + ".", cause);
+            string details = string.IsNullOrEmpty(cause)
+                ? (string.IsNullOrEmpty(status) ? null : "start status " + status)
+                : cause;
+            if (!nothingChanged)
+            {
+                return MutationRolledBackFailure(operation, details, false, null);
+            }
+            return WithDetails(
+                "Revit is not accepting changes to this model right now. Check that the model "
+                    + "is not read-only, then try again. " + NothingChanged,
+                details);
         }
 
         public static string MutationCommitNotCompleted(
             ModelMutationOperation operation, string status,
-            bool rollbackVerified, string failedAt)
+            bool nothingChanged, string failureHeader)
         {
-            return MutationHeader(operation, failedAt) + " "
-                + RolledBack(rollbackVerified) + "\n\n"
-                + "Revit did not commit the " + MutationTransactionNoun(operation)
-                + " transaction (status: " + status + ").";
+            return WithDetails(
+                MutationHeader(operation, failureHeader) + " "
+                    + ChangeOutcome(nothingChanged),
+                "Revit did not accept the change (status: " + status + ").");
         }
 
         public static string MutationUnsafeStyles(
@@ -184,67 +172,42 @@ namespace ExcelScheduleLink.Revit2024.Link
             switch (operation)
             {
                 case ModelMutationOperation.Link:
-                    return "Creating the linked schedule failed because Revit did not initialize every cell style safely.\n\n"
-                        + RolledBack(rollbackVerified)
-                        + " Try again, and contact support if the check continues to fail.";
+                    return "The linked schedule could not be created, because opening it might have "
+                        + "closed Revit unexpectedly. "
+                        + ChangeOutcome(rollbackVerified) + " Try again. If it keeps happening, "
+                        + "report it on the project's GitHub page.";
                 case ModelMutationOperation.Reload:
-                    return "Rendering " + (scheduleName ?? string.Empty)
-                        + " produced an unsafe or unverifiable cell style.\n\n"
-                        + (rollbackVerified
-                            ? "The whole transaction was rolled back; the attempted change was not saved."
-                            : RollbackCompletionNotVerified)
-                        + " This schedule may still be unsafe to open. Run Check and repair.";
+                    return "\"" + (scheduleName ?? string.Empty)
+                        + "\" could not be reloaded safely. "
+                        + ChangeOutcome(rollbackVerified)
+                        + " Opening this schedule may still close Revit "
+                        + "unexpectedly. In Link Manager, click Check and repair.";
                 case ModelMutationOperation.Repair:
                     return MutationRolledBackFailure(
                         operation, UnsafeStyleValidationCause, rollbackVerified, null);
                 case ModelMutationOperation.Layout:
-                    return "Applying the column widths failed because this schedule has unsafe or unverifiable cell styles.\n\n"
-                        + RolledBack(rollbackVerified)
-                        + " Run Check and repair first.";
+                    return UnsafeStylesLayout(rollbackVerified);
                 default:
                     throw new ArgumentOutOfRangeException("operation");
             }
         }
 
-        private static string StartTransactionNotAllowed(
-            ModelMutationOperation operation, string status)
+        private static string UnsafeStylesLayout(bool nothingChanged)
         {
-            string text = "Revit did not allow starting the "
-                + MutationTransactionNoun(operation) + " transaction";
-            if (!string.IsNullOrEmpty(status))
-            {
-                text += " (status: " + status + ")";
-            }
-            return text;
+            return "The column widths could not be changed, because this schedule may not be safe to open. "
+                + ChangeOutcome(nothingChanged)
+                + " In Link Manager, click Check and repair, then try again.";
         }
 
-        private static string MutationTransactionNoun(
-            ModelMutationOperation operation)
-        {
-            switch (operation)
-            {
-                case ModelMutationOperation.Link:
-                    return "link";
-                case ModelMutationOperation.Reload:
-                    return "reload";
-                case ModelMutationOperation.Repair:
-                    return "repair";
-                case ModelMutationOperation.Layout:
-                    return "layout";
-                default:
-                    throw new ArgumentOutOfRangeException("operation");
-            }
-        }
-
-        private static string AppendMutationCause(string text, string cause)
+        private static string WithDetails(string text, string cause)
         {
             return string.IsNullOrEmpty(cause)
-                ? text : text + "\n\n" + cause;
+                ? text : text + "\n\nDetails: " + cause;
         }
 
         public static string LinkSucceeded(string scheduleName, int rows, int columns)
         {
-            return "Created linked schedule \"" + scheduleName + "\" (" + rows + " rows x "
+            return "\"" + scheduleName + "\" was created from Excel (" + rows + " rows x "
                 + columns + " columns).";
         }
 
@@ -282,15 +245,16 @@ namespace ExcelScheduleLink.Revit2024.Link
         }
 
         public const string LayoutDimensionsReadFailed =
-            "The table's current column widths could not be read. No layout transaction was started.";
+            "The current column widths could not be read. " + NothingChanged + " "
+            + "Reload the schedule, then try again.";
 
         public static string RowHeightsNotKept(int rejectedRows, string scheduleName = null)
         {
             if (rejectedRows <= 0) return string.Empty;
             string prefix = string.IsNullOrEmpty(scheduleName)
                 ? string.Empty : "\"" + scheduleName + "\": ";
-            return prefix + "Revit did not keep the saved height for "
-                + rejectedRows + " row(s).";
+            return prefix + "The saved height could not be used for "
+                + rejectedRows + " row(s). Check them on the sheet.";
         }
 
         public static string RowsMayHideTextNote(int? rowsMayHideText,
@@ -302,18 +266,17 @@ namespace ExcelScheduleLink.Revit2024.Link
                 ? string.Empty : "\"" + scheduleName + "\": ";
             return prefix + (rowsMayHideText.HasValue
                 ? "Text may be hidden in " + rowsMayHideText.Value
-                    + " row(s): the rows could not be fitted to their text."
-                : "Rows could not be fitted to their text because measurements were unavailable. "
-                    + "Check for hidden text.");
+                    + " row(s). Check them on the sheet, and make the rows taller if needed."
+                : "Row heights could not be adjusted to the text. Check the sheet for hidden text.");
         }
 
         public static string TruncationNote(int totalRows, int totalColumns)
         {
-            return "Note: the worksheet exceeds the limit of "
+            return "Only the first part of the Excel data is shown. It has "
+                + totalRows + " rows x " + totalColumns + " columns, and the limit is "
                 + ExcelScheduleLink.Contracts.StyleIntegrityLimits.MaxRowsPerSchedule + " rows x "
                 + ExcelScheduleLink.Contracts.StyleIntegrityLimits.MaxColumnsPerSchedule
-                + " columns. Only the first part was imported ("
-                + totalRows + " rows x " + totalColumns + " columns in the source).";
+                + " columns. To show another part, link a smaller cell range.";
         }
 
         /// <summary>
@@ -323,13 +286,14 @@ namespace ExcelScheduleLink.Revit2024.Link
         /// </summary>
         public static string ViewWidthNote(int rejectedColumns)
         {
-            string note = "Note: the schedule view may show this table narrower than it really is, "
-                + "which can squeeze one column. The schedule placed on a sheet is not affected. "
-                + "Drag the \"A\" column strip below the table wider to see the full width.";
+            string note = "This view may show the table narrower than it really is. "
+                + "This does not happen on a sheet. To see the full width here, drag the \"A\" column strip "
+                + "below the table wider.";
             if (rejectedColumns > 0)
             {
-                note += "\n\nRevit also refused the requested width for " + rejectedColumns
-                    + " column(s). Set narrower widths for those columns in Column Widths.";
+                note += "\n\n" + rejectedColumns
+                    + " column(s) could not be made as wide as requested. Make them narrower "
+                    + "in Column Widths.";
             }
             return note;
         }
@@ -341,123 +305,192 @@ namespace ExcelScheduleLink.Revit2024.Link
         }
 
         public const string DuplicateLinkContent =
-            "The same workbook, worksheet and range are already linked in this model. "
-            + "Linking again creates a second, independent schedule showing the same table.";
+            "This model already has a schedule for the same workbook, worksheet and cell range.";
 
         public const string DuplicateLinkOpenExisting = "Open the existing schedule";
         public const string DuplicateLinkOpenExistingHint =
-            "Nothing is created. The existing linked schedule becomes the active view.";
+            "No new schedule is created. To update it from Excel, click Reload Link after it opens.";
         public const string DuplicateLinkCreateAnother = "Create a second linked schedule";
         public const string DuplicateLinkCreateAnotherHint =
-            "Links the same worksheet again. The two schedules reload independently.";
+            "Reloading one schedule does not update the other.";
 
         public const string NoSchedulableField =
-            "No schedulable field is available to configure the schedule (method B). "
-            + "The schedule could not be created.";
+            "Revit offered no field to build the schedule with.";
 
         // ---- Reload ----
         public const string ReloadNoTarget =
-            "No linked schedule to reload. Open a linked Excel schedule (or select exactly "
-            + "one in the project browser) and run the command again.";
+            "Open an Excel-linked schedule, or select one in the Project Browser, then click "
+            + "Reload Link again.";
 
         public static string ReloadSourceNotFound(ExcelLinkInfo info)
         {
             string rel = string.IsNullOrEmpty(info.RelativePath) ? "(none)" : info.RelativePath;
-            return "The linked workbook could not be found.\n\nAbsolute: " + info.AbsolutePath
-                + "\nRelative: " + rel
-                + "\n\nNo reload transaction was started; the Revit model was not touched.";
+            return "The linked workbook could not be found. Check that it was not moved or renamed, "
+                + "and that its drive is connected.\nSaved location: " + info.AbsolutePath
+                + "\nRelative to the model: " + rel + "\n\n" + NothingChanged;
         }
 
         public const string ReloadSourceIdentityUnavailable =
-            "The workbook fingerprint was unavailable.";
+            "The workbook could not be read completely. Try again.";
+
+        public const string ReloadCancelSentence =
+            "If you cancel, this schedule will not be changed.";
+        private const string IndividualCellFormattingMayBeLost =
+            "Formatting set on individual cells may be lost.";
+        private const string ReloadFormattingHint =
+            "Column widths and row heights follow the settings in Column Widths. "
+            + IndividualCellFormattingMayBeLost;
+        private const string ReloadNoRecordSentence =
+            "There is no record of which workbook this schedule used before, so check the file.";
+        private const string ReloadUpgradeSentence =
+            "After the upgrade, older versions of Excel Schedule Link can no longer reload this schedule "
+            + "or change its column widths. The table itself stays visible.";
+        private const string ReloadWidthRiskSentence =
+            "Reloading also replaces the column widths, because this link is set to "
+            + "\"" + LayoutPolicyRecalculate + "\".";
+        private const string ReloadKeepWidthsSentence =
+            "To keep the current widths, cancel and open Column Widths. Choose "
+            + "\"" + LayoutPolicyKeep + "\", click " + LayoutApply + ", then reload.";
+        private const string ReloadCheckFileSentence =
+            "If you are not sure, cancel and check the file first.";
+        private const string ReloadCreatorLocationSentence =
+            "This location may lead to a different file on your computer. "
+            + ReloadCheckFileSentence;
+        private const string UnsafeScheduleHint =
+            "It may still close Revit if you open it.";
+        private const string ReloadFromThisWorkbook = "Reload from this workbook";
+        private const string LayoutSourceInstruction =
+            "Use the column widths from this workbook?";
+
+        private static void AppendParagraph(ref string text, string paragraph)
+        {
+            if (string.IsNullOrEmpty(paragraph)) return;
+            text = string.IsNullOrEmpty(text) ? paragraph : text + "\n\n" + paragraph;
+        }
+
+        private static string CreatorSentence(string creator)
+        {
+            return string.IsNullOrWhiteSpace(creator)
+                ? "Another user may have created this link."
+                : "\"" + creator + "\" created this link.";
+        }
 
         public const string ReloadChangedInstruction =
-            "The workbook contents changed since the last accepted load.";
-        public static string ReloadChangedContent(string resolvedPath)
+            "The workbook has changed. Reload the schedule?";
+        public static string ReloadChangedContent(string resolvedPath, string scheduleName)
         {
-            return "ExcelScheduleLink found different workbook bytes at \""
-                + (resolvedPath ?? string.Empty) + "\". If you intentionally edited or replaced "
-                + "this workbook, continue. If this link should still use the previous source, cancel.";
+            string text = string.Empty;
+            AppendParagraph(ref text, resolvedPath ?? string.Empty);
+            AppendParagraph(ref text,
+                "Reloading replaces the table in \"" + (scheduleName ?? string.Empty)
+                + "\" with the workbook's current contents. If this is not the workbook you expect, cancel.");
+            AppendParagraph(ref text, ReloadCancelSentence);
+            return text;
         }
-        public const string ReloadContinue = "Continue";
-        public const string ReloadContinueHint =
-            "Reload the changed workbook and accept its bytes as the new baseline.";
+        public const string ReloadContinue = "Reload the schedule";
+        public const string ReloadContinueHint = ReloadFormattingHint;
 
         public const string ReloadStrongInstruction =
-            "This path may resolve to a different workbook on this computer.";
-        public static string ReloadStrongContent(string resolvedPath, string creator)
+            "This may be a different workbook. Reload the schedule?";
+        public static string ReloadStrongContent(
+            string resolvedPath, string scheduleName, string creator,
+            bool widthWarning, bool knownUnsafeBeforeReload)
         {
-            return "This link was created by \"" + DisplayCreator(creator) + "\". At \""
-                + (resolvedPath ?? string.Empty) + "\", this computer found workbook bytes that do not "
-                + "match the last accepted source. This can mean the shared workbook was intentionally "
-                + "edited, or the same path points to a different machine-local file. Reloading will "
-                + "replace the shared Revit schedule with the resolved workbook.";
+            string text = string.Empty;
+            AppendParagraph(ref text, resolvedPath ?? string.Empty);
+            AppendParagraph(ref text, CreatorSentence(creator)
+                + " The workbook is not the same as when it was last loaded. Someone may have edited it, "
+                + "or this location may lead to a different file on your computer.");
+            AppendParagraph(ref text,
+                "Reloading replaces the table in \"" + (scheduleName ?? string.Empty)
+                + "\" with this workbook's contents. " + ReloadCheckFileSentence);
+            if (widthWarning)
+            {
+                AppendParagraph(ref text, ReloadWidthRiskSentence);
+                if (!knownUnsafeBeforeReload)
+                {
+                    AppendParagraph(ref text, ReloadKeepWidthsSentence);
+                }
+            }
+            AppendParagraph(ref text, ReloadCancelSentence);
+            return text;
         }
-        public const string ReloadStrongContinue = "Reload this resolved workbook";
-        public const string ReloadStrongContinueHint =
-            "Accept the resolved bytes and update the shared Revit schedule.";
+        public const string ReloadStrongContinue = ReloadFromThisWorkbook;
+        public const string ReloadStrongContinueHint = ReloadFormattingHint;
 
         public const string ReloadUnknownInstruction =
-            "This existing link has no workbook identity baseline.";
+            "Is this the right workbook for this schedule?";
         public static string ReloadUnknownContent(
-            string resolvedPath, string creator, bool isLegacy, bool strong)
+            string resolvedPath, string scheduleName, string creator, bool isLegacy,
+            bool strong, bool widthWarning, bool knownUnsafeBeforeReload)
         {
-            string text = "It was stored by an older ExcelScheduleLink version, which did not record "
-                + "which workbook it used. There is no way to confirm that \""
-                + (resolvedPath ?? string.Empty) + "\" is the workbook originally used by \""
-                + DisplayCreator(creator) + "\". Continuing establishes these bytes as the first accepted "
-                + "baseline";
+            string text = string.Empty;
+            AppendParagraph(ref text, resolvedPath ?? string.Empty);
+            AppendParagraph(ref text, "This link was made with an older version of Excel Schedule Link. "
+                + ReloadNoRecordSentence);
+            AppendParagraph(ref text,
+                "Reloading replaces the table in \"" + (scheduleName ?? string.Empty)
+                + "\" with this workbook's contents. After that, a confirmation will appear if the workbook changes.");
             if (isLegacy)
             {
-                text += " and upgrades the link";
-            }
-            text += ".";
-            if (isLegacy)
-            {
-                text += " Older add-in versions will no longer manage this link.";
+                AppendParagraph(ref text, "Reloading also upgrades the link. " + ReloadUpgradeSentence);
             }
             if (strong)
             {
-                text += " Because creator evidence is different or unavailable in this workshared model, "
-                    + "cancel if this may be a machine-local collision.";
+                AppendParagraph(ref text,
+                    CreatorSentence(creator) + " " + ReloadCreatorLocationSentence);
             }
+            if (widthWarning)
+            {
+                AppendParagraph(ref text, ReloadWidthRiskSentence);
+                if (!knownUnsafeBeforeReload)
+                {
+                    AppendParagraph(ref text, ReloadKeepWidthsSentence);
+                }
+            }
+            AppendParagraph(ref text, ReloadCancelSentence);
             return text;
         }
-        public const string ReloadUnknownContinue = "Accept this source and establish the baseline";
-        public const string ReloadUnknownContinueHint =
-            "Use these bytes for this reload and protect future reloads with their fingerprint.";
+        public const string ReloadUnknownContinue = ReloadFromThisWorkbook;
+        public const string ReloadUnknownContinueHint = ReloadFormattingHint;
 
         public const string ReloadWidthWarningInstruction =
-            "This reload may replace another user's manual column widths.";
-        public static string ReloadWidthWarningContent(string creator)
+            "Reload and replace the column widths?";
+        public static string ReloadWidthWarningContent(
+            string creator, string scheduleName, bool knownUnsafeBeforeReload)
         {
-            return "This link was created by \"" + DisplayCreator(creator) + "\" and is set to Apply Excel "
-                + "widths. Reloading reapplies workbook widths to the shared schedule. Continue only if "
-                + "that is intended, or cancel and choose \"" + LayoutPolicyKeep
-                + "\" in Column Widths.";
+            string text = string.Empty;
+            AppendParagraph(ref text, CreatorSentence(creator) + " It is set to \""
+                + LayoutPolicyRecalculate + "\", so reloading replaces the column widths in \""
+                + (scheduleName ?? string.Empty)
+                + "\", including any that another user set by hand.");
+            if (!knownUnsafeBeforeReload)
+            {
+                AppendParagraph(ref text, ReloadKeepWidthsSentence);
+            }
+            AppendParagraph(ref text, ReloadCancelSentence);
+            return text;
         }
-        public const string ReloadWidthWarningContinue = "Reload and apply this width policy";
+        public const string ReloadWidthWarningContinue = "Reload and replace the widths";
         public const string ReloadWidthWarningContinueHint =
-            "Reapply Excel widths to the shared schedule.";
+            "Column widths are calculated again from Excel.";
 
         public static string ReloadSucceeded(ReloadOutcome outcome)
         {
             string decision;
             if (outcome.Identity == ExcelScheduleLink.Contracts.SourceIdentityState.Match)
             {
-                decision = outcome.UserConfirmed
-                    ? "Source contents matched the last accepted workbook; reload completed after confirmation."
-                    : "Source contents matched the last accepted workbook.";
+                decision = "The workbook has not changed since it was last loaded.";
             }
             else if (outcome.Identity == ExcelScheduleLink.Contracts.SourceIdentityState.Differs)
             {
-                decision = "Source contents changed and were reloaded after confirmation.";
+                decision = "The table was updated from the changed workbook.";
             }
             else
             {
-                decision = "Identity baseline established for a migrated link after confirmation.";
+                decision = "From now on, a confirmation will appear before reloading if the workbook has changed.";
             }
-            string text = "Reloaded \"" + outcome.ScheduleName + "\" (" + outcome.Rows + " rows x "
+            string text = "\"" + outcome.ScheduleName + "\" was reloaded (" + outcome.Rows + " rows x "
                 + outcome.Columns + " columns).\n" + decision;
             if (outcome.UnsafeStylesRepaired)
             {
@@ -474,9 +507,10 @@ namespace ExcelScheduleLink.Revit2024.Link
         public static string ReloadColumnCountNote(ReloadOutcome outcome)
         {
             if (outcome == null || !outcome.ColumnCountChanged) return string.Empty;
-            return "\"" + outcome.ScheduleName + "\": column count changed from "
-                + outcome.PreviousColumns.Value + " to " + outcome.Columns
-                + ". Check the column widths. Use Fit Content or Restore Excel Widths if needed.";
+            return "\"" + outcome.ScheduleName + "\" now has " + outcome.Columns
+                + " columns instead of " + outcome.PreviousColumns.Value
+                + ". Check the column widths. If needed, use " + LayoutFitContent
+                + " or " + LayoutRestoreExcel + ".";
         }
 
         public static string ReloadOutcomeMessage(ReloadOutcome outcome)
@@ -498,11 +532,11 @@ namespace ExcelScheduleLink.Revit2024.Link
             return outcome.Detail ?? string.Empty;
         }
 
-        public const string UnsafeCellStylesRepaired = "Unsafe cell styles were repaired.";
+        public const string UnsafeCellStylesRepaired = "The schedule was repaired and is now safe to open.";
 
         // ---- Schedule style integrity lifecycle / activation ----
         public const string AutomaticUnsafeStylesInstruction =
-            "Unsafe Excel-linked schedule styles were found.";
+            "Some Excel-linked schedules may close Revit if you open them.";
         public static string AutomaticUnsafeStylesContent(
             System.Collections.Generic.IEnumerable<string> names)
         {
@@ -512,80 +546,78 @@ namespace ExcelScheduleLink.Revit2024.Link
             System.Collections.Generic.IEnumerable<string> names,
             bool offersReviewRepairs)
         {
-            return "Do not open the following schedule view(s); Revit may close unexpectedly:\n"
-                + string.Join("\n", names ?? new string[0])
-                + "\n\n"
-                + (offersReviewRepairs
-                    ? "Choose Review repairs now to review and repair one schedule at a time. No repair was made."
-                    : "Open Excel Schedule Link - Link Manager and choose Check and repair. No repair was made.");
+            string text = "Do not open these schedules until they are repaired:\n"
+                + string.Join("\n", names ?? new string[0]);
+            return offersReviewRepairs
+                ? text + "\nTo repair them one at a time, choose "
+                    + AutomaticReviewRepairsNow + "."
+                : text + "\nTo repair them, open Link Manager and click Check and repair.";
         }
         public const string AutomaticReviewRepairsNow = "Review repairs now";
-        public const string AutomaticReviewRepairsNowHint =
-            "Review each affected schedule and authorize its repair separately.";
+        public const string RepairReviewHint = "A confirmation will appear before each repair.";
         public const string AutomaticNotNow = "Not now";
+        public const string AutomaticNotNowHint =
+            "Nothing will be changed. To repair them later, open Link Manager and click Check and repair.";
         public const string AutomaticRepairFlowFailedInstruction =
-            "The document-open repair review did not finish.";
+            "The repair did not finish.";
         public static string AutomaticRepairFlowFailed(System.Exception exception)
         {
             string detail = exception == null
                 ? "The repair flow stopped without a diagnostic."
                 : exception.GetType().Name + ": " + exception.Message;
-            return AutomaticRepairFlowFailedInstruction + "\n\n"
-                + "Some schedules may still have unsafe cell styles. No success was claimed. "
-                + "Run Check and repair again.\n\nDiagnostic: " + detail;
+            return WithDetails(
+                AutomaticRepairFlowFailedInstruction + "\n\n"
+                    + "Some schedules may still close Revit if you open them. In Link Manager, "
+                    + "click Check and repair.",
+                detail);
         }
         public const string AutomaticUnverifiedInstruction =
-            "Excel Schedule Link could not verify every linked schedule.";
+            "Some Excel-linked schedules could not be checked.";
         public const string AutomaticUnverifiedContent =
-            "Do not open unchecked linked schedule views. Open Link Manager and run Check and repair. No repair was made.";
+            "In Link Manager, click Check and repair before you open any schedule marked \"Not checked\".";
         public const string AutomaticReadOnlyMessage =
-            "The document is currently read-only. Open an editable copy and run Check and repair before opening linked schedule views.";
+            "This model is read-only, so its Excel-linked schedules cannot be checked or repaired. "
+            + "Opening one may close Revit unexpectedly. Save an editable copy, then in Link Manager "
+            + "click Check and repair.";
 
         public static string ActivationUnsafe(string scheduleName)
         {
-            return (scheduleName ?? string.Empty)
-                + " was not opened because its cell styles are unsafe.\n\n"
-                + "Opening it may close Revit unexpectedly. Repair the schedule first. Nothing was changed by this check.";
+            return "\"" + (scheduleName ?? string.Empty)
+                + "\" was not opened, because it may close Revit unexpectedly.\n"
+                + "To repair it, reload it from its workbook.";
         }
         public static string ActivationUnverified(string scheduleName)
         {
-            return (scheduleName ?? string.Empty)
-                + " was not opened because Excel Schedule Link could not verify its cell styles.\n\n"
-                + "Run Check and repair from an editable document before opening this schedule.";
+            return "\"" + (scheduleName ?? string.Empty)
+                + "\" was not opened, because it could not be checked and may close Revit unexpectedly.\n"
+                + "In Link Manager, click Check and repair first. If the model is read-only, save an editable copy before that.";
         }
         public const string ActivationReloadFromWorkbook = "Reload from workbook";
         public const string ActivationReloadFromWorkbookHint =
-            "Use the ordinary reload path and validate every rendered cell before opening.";
+            "Replaces the table with the workbook's current contents. If the repair works, the schedule opens.";
 
-        public const string FallbackInstruction = "The linked workbook could not be read.";
+        public const string FallbackInstruction =
+            "The workbook was not read. Repair the schedule without it?";
         public const string FallbackContent =
-            "You can rebuild this schedule from the text and layout currently stored in Revit. "
-            + "This does not read Excel. Cell-specific formatting will be replaced by the schedule's current Appearance settings. "
-            + "The schedule, name, and sheet placements will be kept.";
+            "The table can be rebuilt from the text and layout it has in Revit now. "
+            + "It will not be updated from Excel. " + IndividualCellFormattingMayBeLost + "\n\n"
+            + "The schedule keeps its name, its places on sheets and its link to Excel. "
+            + "If you can make the workbook available, cancel and reload instead.\n\n"
+            + ReloadCancelSentence + " " + UnsafeScheduleHint;
         public const string FallbackRebuild = "Rebuild from current table";
-        public const string FallbackRebuildHint =
-            "Explicitly consent to rebuild the existing schedule from its current Revit table.";
+        public const string FallbackRebuildHint = "The schedule can still be reloaded from Excel later.";
         public const string DetachedRepairSentence = "This repair changes the detached copy only.";
         public const string ReadOnlyFileRepairMessage =
-            "This model was opened from a read-only file. Save an editable copy before repairing. Nothing was changed in the Revit model.";
+            "This model was opened from a read-only file, so it cannot be repaired. "
+            + "Save an editable copy and repair that one. " + NothingChanged;
         public static string RepairOwnershipMessage(
-            string scheduleName, string owner, bool nothingChanged)
+            string scheduleName, string owner)
         {
-            string text = (scheduleName ?? string.Empty)
-                + " could not be repaired because it is not editable by the current user. ";
-            if (HasReliableOwner(owner))
-            {
-                text += "It is currently owned by " + owner.Trim()
-                    + ". Ask that user to synchronize and relinquish it, then reload latest. ";
-            }
-            else
-            {
-                text += "Ask the current owner to synchronize and relinquish it, then reload latest. ";
-            }
-            text += "Reload the schedule or run Check and repair again.";
-            return nothingChanged
-                ? text + " Nothing was changed in the Revit model."
-                : text;
+            string currentOwner = HasReliableOwner(owner) ? owner.Trim() : "another user";
+            return "\"" + (scheduleName ?? string.Empty)
+                + "\" cannot be changed because " + currentOwner + " is using it. "
+                + "Ask them to synchronize with central and relinquish it. Then use Reload Latest "
+                + "and try again. " + NothingChanged;
         }
 
         private static bool HasReliableOwner(string owner)
@@ -602,19 +634,23 @@ namespace ExcelScheduleLink.Revit2024.Link
         }
         public const string FallbackSnapshotFailedInstruction =
             "The schedule could not be rebuilt from its current table.";
-        public static string FallbackSnapshotFailureContent(bool rollbackVerified)
+        public static string FallbackSnapshotFailureContent(
+            bool nothingChanged, string cause)
         {
-            return "Excel Schedule Link could not read all text and layout data needed to preserve the table. "
-                + RolledBack(rollbackVerified)
-                + " Do not open this schedule view.";
+            string text = nothingChanged
+                ? "Some of its text or layout could not be read. " + NothingChanged
+                    + " Do not open this schedule. It may close Revit unexpectedly."
+                : ChangesMayRemain
+                    + " Do not open this schedule. It may close Revit unexpectedly.";
+            return WithDetails(text, cause);
         }
-        public const string FallbackPostRepairFailed =
-            "The repair transaction completed, but the post-repair style check was not healthy. "
-            + "The schedule was not opened. Run Check and repair again.";
+        public const string PostChangeStyleCheckNotHealthy =
+            "The change was applied, but this schedule may close Revit unexpectedly if you open it. "
+            + "In Link Manager, click Check and repair.";
 
         public static string RepairDeclined(string scheduleName)
         {
-            return "Repair declined: " + (scheduleName ?? string.Empty);
+            return "Skipped: " + (scheduleName ?? string.Empty);
         }
 
         public static string RepairFailed(string scheduleName)
@@ -625,7 +661,7 @@ namespace ExcelScheduleLink.Revit2024.Link
         public static string RepairFailedPostRepairScan(string scheduleName)
         {
             return RepairFailed(scheduleName)
-                + " (post-repair scan was not Healthy)";
+                + " (it may still close Revit if you open it)";
         }
 
         public static string RepairNotChecked(string scheduleName)
@@ -638,197 +674,228 @@ namespace ExcelScheduleLink.Revit2024.Link
             return "Unsafe: " + (scheduleName ?? string.Empty);
         }
 
-        public const string ManagerIntegrityColumn = "Integrity";
+        public const string ManagerIntegrityColumn = "Safety";
         public const string ManagerCheckAndRepair = "Check and repair...";
         public const string ManagerCheckAndRepairTooltip =
-            "Check all linked schedules and explicitly choose whether unsafe schedules may be reloaded.";
+            "Check whether linked schedules are safe to open. A confirmation appears before each repair.";
         public const string ManagerReloadSelectedRepairTooltip =
-            "Reloading this link repairs its unsafe cell styles from the workbook.";
+            "This schedule may close Revit if you open it. Reload it from its workbook to repair it.";
 
         public static string BulkRepairInstruction(int affectedCount)
         {
-            return "Repair unsafe linked schedules?";
+            return affectedCount + " schedule(s) may close Revit if you open them. Repair them?";
         }
-        public static string BulkRepairContent(int affectedCount)
+        public static string BulkRepairContent()
         {
-            return "Excel Schedule Link found " + affectedCount
-                + " linked schedule(s) with unsafe cell styles.\n"
-                + "Reloading them from their linked workbooks changes the Revit model. "
-                + "The existing schedules, names, and sheet placements will be kept. "
-                + "Any existing source, width, or migration confirmation will still be shown.";
+            return "Repairing replaces each table with its workbook's current contents. "
+                + "The schedules keep their names and their places on sheets.";
         }
         public const string BulkRepairClose = "Close without repairing";
         public const string ReviewRepairsOneAtATime = "Review repairs one at a time";
-        public const string ReviewRepairsOneAtATimeHint =
-            "Review each affected schedule before authorizing its repair.";
+        public const string BulkRepairCloseHint =
+            "Nothing will be changed. Do not open these schedules until they are repaired.";
         public static string ReviewRepairInstruction(string scheduleName)
         {
-            return "Review repair for \"" + (scheduleName ?? string.Empty) + "\".";
+            return "Repair \"" + (scheduleName ?? string.Empty) + "\"?";
         }
-        public static string ReviewRepairContent(string scheduleName, bool detached)
+        public static string ReviewRepairContent(bool detached)
         {
-            string content = "Reloading \"" + (scheduleName ?? string.Empty)
-                + "\" from its workbook changes the Revit model. "
-                + "The existing schedule, name, and sheet placements will be kept. "
-                + "Any existing source, width, or migration confirmation will still be shown.";
+            string content = "Repairing replaces the table with the workbook's current contents. "
+                + "The schedule keeps its name and its places on sheets. "
+                + "More confirmations may appear before it is changed.\n\n"
+                + "If you skip or cancel, this schedule will not be changed, and the review will continue.";
             return detached
                 ? content + "\n\n" + DetachedRepairSentence
                 : content;
         }
         public const string ReviewRepairReload = "Reload from workbook";
+        public const string ReviewRepairReloadHint =
+            "If the workbook cannot be read, a repair without it will be offered.";
         public const string ReviewRepairSkip = "Skip this schedule";
+        public const string ReviewRepairSkipHint = UnsafeScheduleHint;
+
+        private static string FormatScheduleListEntry(string prefix, string message)
+        {
+            prefix = prefix ?? string.Empty;
+            string[] sourceLines = (message ?? string.Empty).Split(
+                new[] { '\r', '\n' }, System.StringSplitOptions.RemoveEmptyEntries);
+            List<string> lines = new List<string>();
+            foreach (string sourceLine in sourceLines)
+            {
+                if (!string.IsNullOrWhiteSpace(sourceLine))
+                {
+                    lines.Add(sourceLine);
+                }
+            }
+            if (lines.Count == 0)
+            {
+                return string.Empty;
+            }
+
+            string continuationIndent = string.IsNullOrEmpty(prefix)
+                ? "  " : new string(' ', prefix.Length);
+            lines[0] = prefix + lines[0];
+            for (int i = 1; i < lines.Count; i++)
+            {
+                lines[i] = continuationIndent + lines[i];
+            }
+            return string.Join("\n", lines.ToArray());
+        }
 
         public static string CheckAndRepairSummary(
             ExcelScheduleLink.Contracts.StyleIntegrityBulkSummary summary,
             System.Collections.Generic.IEnumerable<string> details)
         {
-            string text = summary == null ? string.Empty : summary.Format();
+            string text = summary == null
+                ? string.Empty
+                : summary.HasRepairCounters
+                    ? summary.Format()
+                    : "Check finished.\n\n" + summary.FormatStateLines();
             if (details != null)
             {
                 foreach (string detail in details)
                 {
-                    text += "\n" + detail;
+                    string entry = FormatScheduleListEntry(string.Empty, detail);
+                    if (!string.IsNullOrEmpty(entry))
+                    {
+                        text += "\n" + entry;
+                    }
                 }
             }
             return text;
         }
 
+        public static string CheckAndRepairScanSummary(
+            ExcelScheduleLink.Contracts.StyleIntegrityBulkSummary summary)
+        {
+            return summary == null ? string.Empty : summary.FormatStateLines();
+        }
+
         public const string LegacyMigrationInstruction =
-            "This link uses legacy ExcelScheduleLink storage.";
+            "Upgrade this link to continue?";
         public static string LegacyMigrationContent(string scheduleName)
         {
-            return "The link on \"" + (scheduleName ?? string.Empty) + "\" was stored by an older "
-                + "ExcelScheduleLink version. Continuing upgrades it to the current protected storage. "
-                + "Older add-in versions will no longer manage this link.";
+            return "The link on \"" + (scheduleName ?? string.Empty)
+                + "\" was made with an older version of Excel Schedule Link.\n\n"
+                + ReloadUpgradeSentence + "\n\n" + ReloadCancelSentence;
         }
         public const string LegacyMigrationContinue = "Upgrade this link and continue";
         public const string LegacyMigrationContinueHint =
-            "The upgrade is saved together with this action.";
+            "The upgrade and your change are made together.";
         public const string LegacyLinkUpgradeFailed =
             "The legacy link could not be upgraded.";
         public const string LegacyLinkUpgradeFailedToSchemaV2 =
             "The legacy link could not be upgraded to schema v2.";
         public const string SchemaV2UnavailableAfterMigration =
             "Schema v2 was not available after legacy-link migration.";
-        public const string LinkStorageNotAvailable =
-            "The link storage was not available.";
-        public const string ManagerLinkedScheduleUnavailable =
-            "The linked schedule was not available.";
         public const string LinkStorageUnavailable =
             "The link storage was unavailable.";
         public const string RepairDocumentNotModifiableAfterStart =
             "The document was not modifiable after the repair transaction started.";
 
         public const string LayoutSourceUnknownInstruction =
-            "These Excel widths have no accepted workbook identity baseline.";
+            LayoutSourceInstruction;
         public static string LayoutSourceUnknownContent(
             string resolvedPath, string creator, bool isLegacy, bool strong)
         {
-            string text = "The widths were read from \"" + (resolvedPath ?? string.Empty)
-                + "\". This existing link has no record of which workbook it originally used. "
-                + "Continuing applies these widths";
+            string text = string.Empty;
+            AppendParagraph(ref text, resolvedPath ?? string.Empty);
+            AppendParagraph(ref text, ReloadNoRecordSentence
+                + " Another confirmation will appear on reload.");
             if (isLegacy)
             {
-                text += " and upgrades the link. Older add-in versions will no longer manage this link.";
-            }
-            else
-            {
-                text += ".";
+                AppendParagraph(ref text, "This also upgrades the link. " + ReloadUpgradeSentence);
             }
             if (strong)
             {
-                text += " Because creator evidence is different or unavailable in this workshared "
-                    + "model, cancel if this may be a machine-local collision (creator: \""
-                    + DisplayCreator(creator) + "\").";
+                AppendParagraph(ref text,
+                    CreatorSentence(creator) + " " + ReloadCreatorLocationSentence);
             }
-            return text + " The first later reload will still require the identity confirmation.";
+            AppendParagraph(ref text, ReloadCancelSentence);
+            return text;
         }
         public const string LayoutSourceChangedInstruction =
-            "The workbook bytes for these Excel widths changed.";
+            LayoutSourceInstruction;
         public static string LayoutSourceChangedContent(
             string resolvedPath, string creator, bool crossUser)
         {
-            string text = "Different workbook bytes were found at \"" + (resolvedPath ?? string.Empty)
-                + "\". Applying these Excel widths uses that resolved source.";
+            string text = string.Empty;
+            AppendParagraph(ref text, resolvedPath ?? string.Empty);
+            AppendParagraph(ref text, "The workbook has changed since it was last loaded. "
+                + "Only the layout will be updated. To update the text, reload the schedule.");
             if (crossUser)
             {
-                text += " The link creator is \"" + DisplayCreator(creator)
-                    + "\" and this may be a machine-local path collision.";
+                AppendParagraph(ref text,
+                    CreatorSentence(creator) + " " + ReloadCreatorLocationSentence);
             }
+            AppendParagraph(ref text, ReloadCancelSentence);
             return text;
         }
-        public const string LayoutSourceContinue = "Use these Excel widths";
+        public const string LayoutSourceContinue = "Use these column widths";
         public const string LayoutSourceContinueHint =
-            "Apply the resolved workbook's widths to this schedule.";
-
-        public static string DisplayCreator(string creator)
-        {
-            return string.IsNullOrWhiteSpace(creator) ? "unknown creator" : creator;
-        }
+            "The text in the table will not be changed.";
 
         public const string WorksharingAdvisoryInstruction =
-            "Changes to this Excel-linked schedule are shared with everyone.";
+            "Other users get your changes to Excel-linked schedules when you synchronize.";
+        public const string WorksharingAdvisorySharedLocationParagraph =
+            "Keep linked workbooks in a shared location that has the same path on every computer. "
+            + "Otherwise, a link can lead to a different file for another user.";
         public const string WorksharingAdvisoryContent =
-            "The same source path can point to different workbook files on different computers, and a reload "
-            + "can replace column widths set by hand in Revit. ExcelScheduleLink checks the workbook bytes "
-            + "before each reload and may ask for confirmation. Use an absolute workbook path that every "
-            + "computer resolves to the same shared file. Reload all skips links that need an identity decision.";
-        public const string WorksharingAdvisorySentence =
-            "Worksharing note: the same source path may resolve to different bytes on another computer, "
-            + "and Reload all skips links that need an identity decision.";
-
-        public const string ReloadCancelled =
-            "Reload was canceled. No reload transaction was started.";
+            WorksharingAdvisorySharedLocationParagraph + "\n\n"
+            + "If a workbook has changed, a confirmation appears before a schedule is reloaded. "
+            + "Reload all skips that schedule instead.\n\n"
+            + "Your action continues when you close this message.";
 
         public static string ReloadSkippedConfirmationRequired(
             string scheduleName,
             ExcelScheduleLink.Contracts.SourceIdentityState identity,
             ExcelScheduleLink.Contracts.CreatorRelation creator)
         {
-            string reason;
+            string text;
             if (identity == ExcelScheduleLink.Contracts.SourceIdentityState.Unknown)
             {
-                reason = "identity baseline is unknown";
+                text = "was not reloaded, because there is no record of which workbook it used before.";
             }
             else if (identity == ExcelScheduleLink.Contracts.SourceIdentityState.Differs)
             {
-                reason = creator == ExcelScheduleLink.Contracts.CreatorRelation.Different
+                text = creator == ExcelScheduleLink.Contracts.CreatorRelation.Different
                     || creator == ExcelScheduleLink.Contracts.CreatorRelation.Unavailable
-                    ? "workbook bytes differ and creator confirmation is required"
-                    : "workbook bytes differ and confirmation is required";
+                    ? "was not reloaded, because its workbook has changed and another user may have created the link."
+                    : "was not reloaded, because its workbook has changed.";
             }
             else
             {
-                reason = "cross-user manual-width confirmation is required";
+                text = "was not reloaded, because that could replace another user's column widths.";
             }
-            return "\"" + (scheduleName ?? string.Empty)
-                + "\" — Confirmation required: " + reason + ".";
+            return "\"" + (scheduleName ?? string.Empty) + "\" " + text
+                + " To reload it, select it and click " + ManagerReloadSelected + ".";
         }
 
         // ---- Link Manager ----
         public const string ManagerTitle = "Excel Schedule Link - Link Manager";
         public const string ManagerNoLinks =
-            "This model has no Excel-linked schedules yet. Use \"Link Excel Worksheet...\" first.";
+            "This model has no Excel-linked schedules yet. To add one, click Link Excel on the ribbon.";
         public const string ManagerColSchedule = "Schedule";
         public const string ManagerColWorksheet = "Worksheet";
         public const string ManagerColRange = "Range";
-        public const string ManagerColSource = "Source";
+        public const string ManagerColSource = "Workbook";
         public const string ManagerColStatus = "Status";
-        public const string ManagerStatusMissing = "Missing";
-        public const string ManagerStatusNetworkNotApproved = "Network - not approved";
-        public const string ManagerStatusInvalidPath = "Invalid workbook path";
-        public const string ManagerStatusLegacy = "Legacy / identity unknown";
-        public const string ManagerStatusProtected = "Protected";
-        public const string ManagerStatusProtectedBaselineUnknown =
-            "Protected / identity unknown";
+        public const string ManagerStatusMissing = "Workbook not found";
+        public const string ManagerStatusNetworkNotApproved = "Server not allowed yet";
+        public const string ManagerStatusInvalidPath = "Location cannot be used";
+        public const string ManagerStatusConfirmOnReload = "Confirm on reload";
+        public const string ManagerStatusFound = "Workbook found";
+        public const string ManagerAllCells = "(all cells)";
+        public const string ManagerReloadAllTooltip =
+            "Update all linked schedules from their workbooks. Schedules that need confirmation are skipped.";
         public const string ManagerReloadSelected = "Reload selected";
         public const string ManagerReloadAll = "Reload all";
         public const string ManagerClose = "Close";
         public const string ManagerSelectFirst = "Select a link in the list first.";
         public const string ManagerLinkNoLongerAvailable =
-            "The selected linked schedule is no longer available. Refresh the manager and try again.";
+            "This schedule is no longer in the model. The list will be updated.";
         public const string ManagerReloadSelectedTooltip =
-            "Reload the selected link using its saved reload policies.";
+            "Update the selected schedule from its workbook. Column widths and row heights follow the settings in Column Widths.";
         public const string RowModeFitToText = "Fit rows to text on reload";
         public const string RowModeKeepManual = "Keep current row heights on reload";
 
@@ -839,11 +906,11 @@ namespace ExcelScheduleLink.Revit2024.Link
             System.Collections.Generic.IEnumerable<string> details)
         {
             string text = "Reload finished.\n\n"
-                + "Succeeded: " + success + "\n"
-                + "  (unchanged source: " + unchanged + ")\n"
+                + "Reloaded: " + success + "\n"
+                + "  (no changes in Excel): " + unchanged + "\n"
                 + "Repaired: " + repaired + "\n"
-                + "Source missing: " + missing + "\n"
-                + "Confirmation required: " + confirmationRequired + "\n"
+                + "Workbook not found (see the Status column): " + missing + "\n"
+                + "Skipped, needs your confirmation: " + confirmationRequired + "\n"
                 + "Failed: " + failed;
             if (truncatedSchedules != null)
             {
@@ -858,14 +925,18 @@ namespace ExcelScheduleLink.Revit2024.Link
                 }
                 if (names.Count > 0)
                 {
-                    text += "\nTruncated: " + string.Join(", ", names);
+                    text += "\nOnly partly shown: " + string.Join(", ", names);
                 }
             }
             if (details != null)
             {
                 foreach (string detail in details)
                 {
-                    text += "\n  - " + detail;
+                    string entry = FormatScheduleListEntry("  - ", detail);
+                    if (!string.IsNullOrEmpty(entry))
+                    {
+                        text += "\n" + entry;
+                    }
                 }
             }
             return text;
@@ -873,19 +944,21 @@ namespace ExcelScheduleLink.Revit2024.Link
 
         public static string ManagerReloadAllUnavailable(string scheduleName)
         {
-            return (scheduleName ?? string.Empty) + ": linked schedule was unavailable.";
+            return (scheduleName ?? string.Empty)
+                + ": This schedule is no longer in the model.";
         }
 
-        public static string ManagerReloadAllPostRepairNotHealthy(string scheduleName)
+        public static string ManagerReloadAllPostChangeStyleCheckNotHealthy(string scheduleName)
         {
             return (scheduleName ?? string.Empty)
-                + ": post-repair integrity scan was not Healthy.";
+                + ": " + PostChangeStyleCheckNotHealthy;
         }
 
         public static string ManagerReloadAllFailure(string scheduleName, string detail)
         {
             return (scheduleName ?? string.Empty) + ": "
-                + (string.IsNullOrEmpty(detail) ? "Reload failed." : detail);
+                + (string.IsNullOrEmpty(detail)
+                    ? "The schedule could not be reloaded." : detail);
         }
 
         // ---- Ribbon (provisional labels; finalized after on-device 32px review) ----
@@ -893,114 +966,114 @@ namespace ExcelScheduleLink.Revit2024.Link
         public const string RibbonPanel = "Excel Links";
 
         public const string RibbonLinkText = "Link\nExcel";
-        public const string RibbonLinkTooltip = "Link an Excel worksheet into a new schedule.";
+        public const string RibbonLinkTooltip = "Create a schedule from an Excel worksheet.";
         public const string RibbonLinkLong =
-            "Choose an .xlsx workbook, worksheet and optional cell range to create a linked table. "
-            + "Its initial widths are calculated from Excel and the displayed text. "
-            + "Later reloads keep the current column widths unless you choose Recalculate in Column Widths.";
+            "Choose an .xlsx workbook and a worksheet. To show only part of the worksheet, enter a cell range. "
+            + "When the workbook changes, click Reload Link to update the schedule.";
 
         public const string RibbonReloadText = "Reload\nLink";
-        public const string RibbonReloadTooltip = "Reload the active linked schedule from Excel.";
+        public const string RibbonReloadTooltip = "Update an Excel-linked schedule from its workbook.";
         public const string RibbonReloadLong =
-            "Reload workbook content using the link's saved reload policies. "
-            + "Keep retains current column widths; Recalculate calculates widths again from Excel and text.";
+            "Save the workbook in Excel first. Then open the schedule, or select it in the Project Browser, "
+            + "and click this button. Column widths and row heights follow the settings in Column Widths.";
 
         public const string RibbonManageText = "Link\nManager";
-        public const string RibbonManageTooltip = "List and manage all Excel-linked schedules.";
+        public const string RibbonManageTooltip = "See all Excel-linked schedules in this model.";
         public const string RibbonManageLong =
-            "List linked schedules with their sources and status, reload selected or all links, "
-            + "and check and repair unsafe tables. Use Column Widths to adjust layout and reload policies.";
+            "Shows the workbook of each schedule and whether the schedule is safe to open. Includes buttons "
+            + "to reload schedules and to repair unsafe ones.";
 
         // ---- Layout ribbon panel ----
         public const string RibbonLayoutPanel = "Layout";
 
         public const string RibbonColumnWidthsText = "Column\nWidths...";
-        public const string RibbonColumnWidthsTooltip = "Edit the column widths of the linked table.";
+        public const string RibbonColumnWidthsTooltip = "Set the column widths of an Excel-linked schedule.";
         public const string RibbonColumnWidthsLong =
-            "Open the Column Widths dialog for the linked schedule: type each width in mm or "
-            + "inches, or use Fit Content / Distribute Evenly / Restore Excel Widths / Fit to "
-            + "Total, then apply. You can also choose whether the widths survive the next reload.";
+            "Open the schedule, or select it in the Project Browser or on a sheet, then click this button. "
+            + "Includes settings to keep or update column widths and row heights on reload.";
 
         public const string RibbonQuickLayoutText = "Quick\nLayout";
-        public const string RibbonQuickLayoutTooltip = "One-click column-width presets.";
+        public const string RibbonQuickLayoutTooltip = "Change all column widths in one click.";
         public const string RibbonQuickLayoutLong =
-            "Apply a column-width preset to the linked schedule without opening a dialog.";
+            "Changes the schedule right away, without opening Column Widths. Row heights also change if they are set to fit the text.";
 
         public const string RibbonFitContentText = "Fit Content";
         public const string RibbonFitContentTooltip =
-            "Redistribute column widths within the table's current total width.";
+            "Adjust the column widths to suit the text.";
         public const string RibbonFitContentLong =
-            "Redistribute the table's current total width to suit its displayed text. "
-            + "The resulting column widths are kept on reload. Check wrapped text on the sheet.";
+            "The table keeps its total width where possible, so some text may wrap. The new widths are kept on reload.";
 
         public const string RibbonDistributeText = "Distribute Evenly";
-        public const string RibbonDistributeTooltip =
-            "Make all columns the same width (keeps the current total).";
+        public const string RibbonDistributeTooltip = "Make all columns the same width.";
         public const string RibbonDistributeLong =
-            "Give every column the same width while keeping the table's overall width. The widths "
-            + "are then kept on reload.";
+            "The table keeps its total width where possible. The new widths are kept on reload.";
 
         public const string RibbonRestoreWidthsText = "Restore Excel Widths";
-        public const string RibbonRestoreWidthsTooltip =
-            "Restore column widths from the current linked Excel worksheet.";
+        public const string RestoreExcelWidthsTooltip = "Use the column widths from the Excel worksheet.";
         public const string RibbonRestoreWidthsLong =
-            "Read column widths from the current linked Excel worksheet and apply them. "
-            + "The reload policy is left unchanged.";
+            "Reads the workbook again. The text in the table does not change. The reload settings stay the same.";
 
         // ---- Layout (column widths) ----
         public const string LayoutNoTarget =
-            "No Excel-linked schedule to lay out. Open a linked schedule, or select exactly one "
-            + "(or its schedule placed on a sheet), and try again.";
+            "Open an Excel-linked schedule, or select one in the Project Browser or on a sheet, "
+            + "then try again.";
 
         public static string LayoutAmbiguous(int count)
         {
-            return count + " Excel-linked schedules are selected. Select exactly one and try again. "
-                + "No layout transaction was started.";
+            return count + " Excel-linked schedules are selected. Select only one, then try again.";
         }
 
-        public const string LayoutNotLinked = "The target schedule is not an Excel link.";
+        public const string LayoutNotLinked = "This schedule is not linked to Excel.";
         public const string LayoutLegacyMigrationRequired =
-            "This legacy link must be upgraded before its layout can be changed.";
+            "This link was created by an older version of Excel Schedule Link. Reload it first, "
+            + "then change the column widths.";
 
         public const string LayoutInvalidTarget =
-            "The target schedule is not valid, or it does not belong to the active document. "
-            + "No layout transaction was started.";
+            "This schedule is no longer available in the open model. " + NothingChanged;
 
         public const string LayoutNoCandidates =
-            "No column widths were supplied. No layout transaction was started.";
+            "There are no column widths to apply. " + NothingChanged;
 
         public const string LayoutNoColumns =
-            "The linked schedule has no header columns to resize. No layout transaction was started.";
+            "This schedule has no columns to resize. " + NothingChanged;
 
-        public const string LayoutFitContentReadFailed =
-            "The current table could not be read completely. No Fit Content widths were calculated. "
-            + "Reload or check and repair the link, then try again.";
+        public static string LayoutFitContentReadFailed(bool nothingChanged)
+        {
+            return nothingChanged
+                ? LayoutFitContent + " could not read the whole table, so the widths were not changed. "
+                    + "Reload the schedule, then try again."
+                : LayoutFitContent + " did not finish, so the widths were not changed. "
+                    + ChangesMayRemain;
+        }
 
         public const string LayoutFitContentInvalidTotal =
-            "The current column widths do not form a valid total. "
-            + "Check the widths before using Fit Content.";
+            LayoutFitContent + " needs a valid width in every column. Check the widths, then try again.";
 
-        public const string LayoutUnsafeStyles =
-            "The column widths were not changed because this schedule has unsafe or unverifiable cell styles.\n\n"
-            + "No layout transaction was started. Run Check and repair first.";
+        public static string LayoutUnsafeStyles
+        {
+            get { return UnsafeStylesLayout(true); }
+        }
 
         public static string LayoutStyleScanRollbackFailed(string detail)
         {
-            return "The schedule-style safety check could not verify rollback of its read transaction.\n\n"
-                + "No layout transaction was started.\n\n"
-                + (string.IsNullOrEmpty(detail) ? RollbackCompletionNotVerified : detail);
+            return WithDetails(
+                "The column widths were not changed, because the safety check before the change "
+                    + "did not finish properly. " + ChangesMayRemain,
+                detail);
         }
 
-        public static string LayoutColumnCountMismatch(int supplied, int actual)
+        public static string LayoutColumnCountMismatch(int widthCount, int scheduleCount)
         {
-            return LayoutColumnCountMismatchCause(supplied, actual)
-                + " No layout transaction was started.";
+            return LayoutColumnCountMismatchCause(widthCount, scheduleCount)
+                + " " + NothingChanged
+                + " If Column Widths is open, close it and open it again.";
         }
 
-        public static string LayoutColumnCountMismatchCause(int supplied, int actual)
+        public static string LayoutColumnCountMismatchCause(
+            int widthCount, int scheduleCount)
         {
-            return "The number of column widths (" + supplied + ") does not match the schedule's "
-                + actual + " columns. The schedule may have been reloaded meanwhile.";
+            return "The schedule now has " + scheduleCount
+                + " columns, but these widths are for " + widthCount + ".";
         }
 
         // ---- Column Widths dialog ----
@@ -1010,35 +1083,27 @@ namespace ExcelScheduleLink.Revit2024.Link
         public const string LayoutGridWidthHeader = "Width";
         public const string LayoutQuickGroup = "Quick layout";
         public const string LayoutQuickNote =
-            "These tools update the values above. Choose Apply or Apply & Close to change the table.";
+            "These buttons change the widths listed above. The table does not change until the new widths are applied.";
         public const string LayoutFitContent = "Fit Content";
         public const string LayoutDistributeEvenly = "Distribute Evenly";
         public const string LayoutRestoreExcel = "Restore Excel Widths";
         public const string LayoutFitToTotal = "Fit to Total";
         public const string LayoutTargetTotalLabel = "Table width:";
         public const string LayoutFitContentTip =
-            "Redistribute the current total width using the displayed text. "
-            + "Numbers and reference-like values are given priority; some text may wrap. "
-            + "Fit-to-text fits row heights on Apply; Keep preserves them.";
+            "Adjust the widths to suit the text. The total stays the same where possible, so some text may wrap.";
         public const string LayoutFitContentWrapNote =
-            "Some text may wrap at this total width. With Fit-to-text, the add-in fits row heights "
-            + "when you apply. Check that all text is visible on the sheet.";
-        public const string LayoutFitContentBelowMinimum =
-            "The current total is below the minimum supported width. Keeping that total is not possible.";
-        public const string LayoutFitContentAboveMaximum =
-            "The current total is above the maximum supported width. Keeping that total is not possible.";
+            "Some text may wrap onto a second line at this width. Check on the sheet that all text is visible.";
         public const string LayoutFitContentEstimateLimited =
-            "The estimate is limited by long text or maximum column widths; inspect the table.";
-        public const string LayoutDistributeTip = "Make all columns the same width (keeps the current total).";
-        public const string LayoutRestoreTip = "Restore column widths from the current linked Excel worksheet.";
-        public const string LayoutFitToTotalTip = "Scale the columns so their total matches the target.";
+            "This is a rough estimate, because some text is very long or some columns are already at their maximum width.";
+        public const string LayoutDistributeTip = "Make all widths the same. The total stays the same where possible.";
+        public const string LayoutFitToTotalTip = "Make the columns wider or narrower together, so that their total matches Table width.";
         public const string LayoutPolicyGroup = "Column widths on reload";
         public const string LayoutRowPolicyGroup = "Row heights on reload";
         public const string LayoutRowPolicyHint =
-            "Fit-to-text also fits rows when you apply column widths. Keep preserves current heights.";
+            "With \"" + RowModeFitToText + "\", clicking " + LayoutApply + " also fits the rows. Row heights set by hand are replaced.";
         public const string LayoutKeepRowHeightsNote =
-            "Row heights are kept. Wrapped text may be hidden. To fit the rows, select "
-            + "'Fit rows to text on reload' in Column Widths and apply, or adjust row heights yourself.";
+            "Row heights were not changed, so wrapped text may be hidden. To fit the rows, choose \""
+            + RowModeFitToText + "\" in Column Widths and click " + LayoutApply + ".";
         public static string AppendLayoutRowPolicyNote(string summary, RowHeightMode mode)
         {
             string text = summary ?? string.Empty;
@@ -1050,36 +1115,54 @@ namespace ExcelScheduleLink.Revit2024.Link
         public const string LayoutPolicyRecalculate = "Recalculate from Excel on reload";
         public const string LayoutApply = "Apply";
         public const string LayoutApplyTip =
-            "Apply the column widths now and save the reload policies, keeping this dialog open.";
+            "Change the table and save the settings for reloading. This window stays open.";
         public const string LayoutApplyAndClose = "Apply && Close";
         public const string LayoutOpenScheduleView = "Open Schedule View";
         public const string LayoutClose = "Close";
         public const string LayoutTotalPrefix = "Total: ";
 
-        public const string LayoutInvalidTarget2 = "Enter a positive number for the target total.";
-
-        public static string LayoutFitToTotalNotReached(
-            string reason, double reachableDisplay, string unit)
+        public static string LayoutInvalidTarget2
         {
-            return reason + " Closest supported total: about "
+            get
+            {
+                return "Enter a number greater than 0 for "
+                    + LayoutTargetTotalLabel.TrimEnd(':') + ".";
+            }
+        }
+
+        public static string LayoutFitToTotalNotReached(double reachableDisplay, string unit)
+        {
+            return "The table cannot be that wide or that narrow. The closest possible width is about "
                 + reachableDisplay.ToString("F1", CultureInfo.CurrentCulture)
                 + " " + unit + ".";
+        }
+
+        private static string LayoutFitContentWidthLimit(
+            bool belowMinimum, double actualDisplay, string unit)
+        {
+            return belowMinimum
+                ? "The table is too narrow for its columns. The narrowest possible width is about "
+                    + actualDisplay.ToString("F1", CultureInfo.CurrentCulture)
+                    + " " + unit + ", so that is used."
+                : "The table is too wide for its columns. The widest possible width is about "
+                    + actualDisplay.ToString("F1", CultureInfo.CurrentCulture)
+                    + " " + unit + ", so that is used.";
         }
 
         public static string LayoutFitContentComfort(double displayed,
             string unit, int decimals, bool limited)
         {
-            return "Estimated comfortable width: about "
+            return "Suggested table width: about "
                 + displayed.ToString("F" + decimals, CultureInfo.CurrentCulture)
-                + " " + unit + (limited ? " (limited estimate)." : ".");
+                + " " + unit + (limited ? " (rough estimate)." : ".");
         }
 
         public static string LayoutFitContentProtectionFailed(
             IReadOnlyList<int> columns, IReadOnlyList<string> columnHeadings)
         {
-            return "Could not keep these columns on one line: "
+            return "Text in these columns may wrap onto a second line: "
                 + LayoutColumnNames(columns, columnHeadings)
-                + ". Check their values on the sheet.";
+                + ". Check them on the sheet.";
         }
 
         public static string LayoutFitContentMerges(
@@ -1094,9 +1177,11 @@ namespace ExcelScheduleLink.Revit2024.Link
                 span += " to " + LayoutColumnName(
                     first.Column + first.ColumnSpan - 1, columnHeadings);
             }
-            return "Text in " + merges.Count + " merged cell(s) may wrap because their "
-                + "columns have insufficient width. First affected span: " + span
-                + " (row " + (first.Row + 1) + ").";
+            string location = first.ColumnSpan > 1
+                ? "for example in columns " + span
+                : "for example in column " + span;
+            return "Text in " + merges.Count + " merged cell(s) may wrap, " + location
+                + ", row " + (first.Row + 1) + ". Make those columns wider if needed.";
         }
 
         public static string LayoutFitContentNotes(
@@ -1108,10 +1193,8 @@ namespace ExcelScheduleLink.Revit2024.Link
             List<string> notes = new List<string>();
             if (fit.Stage == FitContentStage.OutOfRange)
             {
-                notes.Add(LayoutFitToTotalNotReached(
-                    fit.LimitReason == FitContentLimitReason.BelowMinimum
-                        ? LayoutFitContentBelowMinimum
-                        : LayoutFitContentAboveMaximum,
+                notes.Add(LayoutFitContentWidthLimit(
+                    fit.LimitReason == FitContentLimitReason.BelowMinimum,
                     actualDisplay, unit));
             }
             else if (fit.Stage == FitContentStage.Constrained)
@@ -1130,7 +1213,7 @@ namespace ExcelScheduleLink.Revit2024.Link
             }
             if (fit.Stage != FitContentStage.Comfortable)
             {
-                notes.Add("Resulting total: "
+                notes.Add("Total: "
                     + actualDisplay.ToString("F" + decimals,
                         CultureInfo.CurrentCulture)
                     + " " + unit + ". "
@@ -1144,11 +1227,13 @@ namespace ExcelScheduleLink.Revit2024.Link
                     + LayoutOps.Tolerance
                     && fit.LimitReason != FitContentLimitReason.AboveMaximum)
                 {
-                    notes.Add("To widen the table, change Table width in Column Widths and use Fit to Total.");
+                    notes.Add("To make the table wider, enter a larger "
+                        + LayoutTargetTotalLabel.TrimEnd(':') + " in Column Widths and click "
+                        + LayoutFitToTotal + ".");
                 }
                 else
                 {
-                    notes.Add("If this layout is still unreadable, review the text and table arrangement.");
+                    notes.Add("If the table is still hard to read, shorten the text or split the table.");
                 }
             }
             return string.Join("\n", notes.ToArray());
@@ -1194,21 +1279,17 @@ namespace ExcelScheduleLink.Revit2024.Link
             return string.Join("; ", names.ToArray());
         }
 
-        private static string LayoutAllowedWidthRange(
-            double minimumDisplay, double maximumDisplay,
-            string unit, int decimals)
+        private static string LayoutWidthInputMessage(
+            IReadOnlyList<int> columns, double minimumDisplay,
+            double maximumDisplay, string unit, int decimals,
+            IReadOnlyList<string> columnHeadings)
         {
             string format = "F" + decimals;
-            return "Changed column widths must be from "
+            return "Enter a width from "
                 + minimumDisplay.ToString(format, CultureInfo.CurrentCulture)
-                + " to " + maximumDisplay.ToString(format,
-                    CultureInfo.CurrentCulture) + " " + unit + ".";
-        }
-
-        private static string LayoutWidthInputRefused(string detail)
-        {
-            return "The column widths could not be applied.\n\n" + detail
-                + "\n\nNo layout transaction was started.";
+                + " to " + maximumDisplay.ToString(format, CultureInfo.CurrentCulture)
+                + " " + unit + " for these columns: "
+                + LayoutColumnNames(columns, columnHeadings) + ".";
         }
 
         public static string LayoutInvalidInput(ValidationResult validation,
@@ -1219,33 +1300,26 @@ namespace ExcelScheduleLink.Revit2024.Link
             if (validation == null) throw new ArgumentNullException("validation");
             if (validation.IsValid) return string.Empty;
             List<string> notes = new List<string>();
-            if (validation.NonFiniteColumns.Length > 0)
+            List<int> invalidColumns = new List<int>();
+            AddUniqueColumns(invalidColumns, validation.InvalidColumns);
+            AddUniqueColumns(invalidColumns, validation.NonFiniteColumns);
+            AddUniqueColumns(invalidColumns, validation.OutOfRangeColumns);
+            if (invalidColumns.Count > 0)
             {
-                notes.Add("These columns do not have finite widths: "
-                    + LayoutColumnNames(validation.NonFiniteColumns,
-                        columnHeadings) + ".");
-            }
-            if (validation.OutOfRangeColumns.Length > 0)
-            {
-                notes.Add("These columns are outside the allowed width range: "
-                    + LayoutColumnNames(validation.OutOfRangeColumns,
-                        columnHeadings) + ".");
-            }
-            if (validation.InvalidColumns.Length > 0)
-            {
-                notes.Add(LayoutAllowedWidthRange(
-                    minimumDisplay, maximumDisplay, unit, decimals));
+                notes.Add(LayoutWidthInputMessage(
+                    invalidColumns, minimumDisplay, maximumDisplay,
+                    unit, decimals, columnHeadings));
             }
             if (validation.ExceedsTotalLimit)
             {
-                notes.Add("The resulting total width ("
-                    + totalDisplay.ToString("F" + decimals,
-                        CultureInfo.CurrentCulture) + " " + unit
-                    + ") exceeds the safe limit ("
+                notes.Add("The table would be "
+                    + totalDisplay.ToString("F" + decimals, CultureInfo.CurrentCulture)
+                    + " " + unit + " wide. The limit is "
                     + totalLimitDisplay.Value.ToString("F" + decimals,
-                        CultureInfo.CurrentCulture) + " " + unit + ").");
+                        CultureInfo.CurrentCulture) + " " + unit
+                    + ". Make some columns narrower.");
             }
-            return LayoutWidthInputRefused(string.Join("\n", notes.ToArray()));
+            return string.Join("\n", notes.ToArray());
         }
 
         public static string LayoutInvalidNumbers(
@@ -1253,38 +1327,57 @@ namespace ExcelScheduleLink.Revit2024.Link
             double maximumDisplay, string unit, int decimals,
             IReadOnlyList<string> columnHeadings)
         {
-            return LayoutWidthInputRefused(
-                "Enter a positive, finite number in " + unit
-                + " for these columns: "
-                + LayoutColumnNames(columns, columnHeadings) + ".\n"
-                + LayoutAllowedWidthRange(minimumDisplay, maximumDisplay,
-                    unit, decimals));
+            return LayoutWidthInputMessage(
+                columns, minimumDisplay, maximumDisplay,
+                unit, decimals, columnHeadings);
         }
 
-        public const string LayoutUnsavedTitle = "Excel Schedule Link";
-        public const string LayoutUnsavedMain = "Apply the column width changes?";
+        private static void AddUniqueColumns(List<int> destination, int[] columns)
+        {
+            if (columns == null) return;
+            foreach (int column in columns)
+            {
+                if (!destination.Contains(column)) destination.Add(column);
+            }
+        }
+
+        public const string LayoutUnsavedMain =
+            "Some changes are not applied. Apply them before closing Column Widths?\n\n"
+            + "If you do not apply them, they will be lost.";
 
         // ---- Restore Excel widths (re-reads the current linked worksheet) ----
-        public static string LayoutRestoreReadFailed(string detail)
+        public static string LayoutRestoreReadFailed(
+            string detail, bool isUnexpectedException)
         {
-            return "The linked Excel worksheet could not be read, so the column widths were not "
-                + "changed. No layout transaction was started.\n\n" + detail;
+            string text = "The linked Excel worksheet could not be read, so the column widths "
+                + "were not changed.";
+            return isUnexpectedException
+                ? WithDetails(text, detail)
+                : text + "\n" + (detail ?? string.Empty);
         }
 
         public static string LayoutRestoreColumnMismatch(int worksheetColumns, int scheduleColumns)
         {
-            return "The linked worksheet now has " + worksheetColumns + " columns, but this schedule "
-                + "has " + scheduleColumns + ". Run Reload Link first so the table matches the "
-                + "worksheet, then restore the widths. No layout transaction was started.";
+            return "The worksheet now has " + worksheetColumns + " columns, but this schedule has "
+                + scheduleColumns + ". Click Reload Link first, then restore the widths. "
+                + NothingChanged;
         }
 
-        public static string LayoutApplied(string scheduleName, int columns)
+        public static string LayoutApplied(string scheduleName)
         {
-            return "Updated the column widths of \"" + scheduleName + "\" (" + columns + " columns).";
+            return "The layout of \"" + scheduleName + "\" was updated.";
         }
 
-        public static string LayoutColumnLabel(int oneBased) { return "column " + oneBased; }
-        public const string LayoutSettingsLabel = "the settings save";
+        public static string RebuiltScheduleSafe(string scheduleName)
+        {
+            return "\"" + (scheduleName ?? string.Empty)
+                + "\" was rebuilt and is now safe to open. It was not updated from Excel.";
+        }
+
+        public const string UndoSetColumnWidths = "Set Column Widths";
+        public const string UndoRebuildExcelSchedule = "Rebuild Excel Schedule";
+        public const string UndoLinkExcelWorksheet = "Link Excel Worksheet";
+        public const string UndoReloadExcelWorksheet = "Reload Excel Worksheet";
 
         public const string RowFitCalibrationTitle = "Row Text Fit Calibration";
         public static string RowFitCalibrationCreated(string name, string reportPath)

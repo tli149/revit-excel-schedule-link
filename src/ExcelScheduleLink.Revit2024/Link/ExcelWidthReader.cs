@@ -48,11 +48,13 @@ namespace ExcelScheduleLink.Revit2024.Link
             }
             catch (ExcelReadException ex)
             {
-                return ExcelWidthResult.Failed(UserMessages.LayoutRestoreReadFailed(ex.Message));
+                return ExcelWidthResult.Failed(
+                    UserMessages.LayoutRestoreReadFailed(ex.Message, false));
             }
             catch (Exception ex)
             {
-                return ExcelWidthResult.Failed(UserMessages.LayoutRestoreReadFailed(ex.Message));
+                return ExcelWidthResult.Failed(
+                    UserMessages.LayoutRestoreReadFailed(ex.Message, true));
             }
 
             // Compare against what the renderer would produce (same truncation rule).
@@ -65,7 +67,8 @@ namespace ExcelScheduleLink.Revit2024.Link
             {
                 // No truncating and no min-filling: tell the user to reload first.
                 return ExcelWidthResult.Failed(
-                    UserMessages.LayoutRestoreColumnMismatch(worksheetColumns, scheduleColumns));
+                    UserMessages.LayoutRestoreColumnMismatch(
+                        sheet.SourceColumnCount, scheduleColumns));
             }
 
             Dictionary<int, double> excelWidths = new Dictionary<int, double>();

@@ -15,8 +15,27 @@ namespace UiHarness
 {
     internal static class Program
     {
+        private sealed class ModalActionResult
+        {
+            public int MessageBoxes;
+            public int UnsavedQuestions;
+            public bool StayedOpenAfterAction;
+            public bool DirtyAfterAction;
+            public bool TimedOut;
+            public DialogResult ReturnCode;
+            public bool DirtyBeforeAction;
+            public LayoutDialogAction OutcomeAction;
+            public string AppliedMessage;
+            public bool RetryDialogVisibleBetweenAttempts;
+            public bool ReentrantXWasCancelledWhileApplying;
+            public bool ReentrantApplyWasInProgress;
+            public bool CallbackControlsEnabledAfterReturn;
+            public bool CallbackFocusRestoredAfterReturn;
+        }
+
         private const string RevitDir = @"C:\Program Files\Autodesk\Revit 2024";
         private static string _outDir;
+        private const uint WmCommand = 0x0111;
 
         [STAThread]
         private static void Main(string[] args)
@@ -43,11 +62,22 @@ namespace UiHarness
             RenderConstrained(LengthUnitChoice.Inches, "layout_constrained_in_150", 1.5f);
             RenderConstrained(LengthUnitChoice.Millimeters, "layout_constrained_mm_200", 2.0f);
             CheckPolicyCombinations();
+            Console.WriteLine("B-25 apply routes");
+            CheckLayoutApplyRoutes();
+            Console.WriteLine("B-25 close answers");
+            CheckLayoutApplyCloseAnswers();
+            Console.WriteLine("B-25 pending edits and reentrancy");
+            CheckPendingGridEditsAndReentrancy();
+            Console.WriteLine("B-30 table width");
+            CheckTableWidthTracking();
             CheckFitContentInteractions();
             CheckFitContentFailureState();
             CheckFitContentMessages();
             CheckColumnHeadingLabels();
             CheckWidthRangeMessages();
+            CheckFailureMessageComposition();
+            CheckConfirmationMessageComposition();
+            CheckApprovedSuccessAndStatusMessages();
             CheckLiveEqualNarrowWidthStillAccepted();
             CheckLengthUnitMapping();
             CheckFatalLayoutResultShapes();
@@ -478,10 +508,10 @@ namespace UiHarness
             if (!limited.ComfortableEstimateLimited
                 || LengthUnitHelper.FitContentComfort(
                     limited, LengthUnitChoice.Inches).IndexOf(
-                        "limited estimate", StringComparison.Ordinal) < 0)
+                        "rough estimate", StringComparison.Ordinal) < 0)
             {
                 throw new InvalidOperationException(
-                    "The limited comfortable-width estimate was not exposed.");
+                    "The limited table-width estimate was not exposed.");
             }
 
             FitContentTable protectedTable = new FitContentTable(4, 1, new[]
@@ -503,12 +533,29 @@ namespace UiHarness
             }
 
             string warning = UserMessages.LayoutFitToTotalNotReached(
-                UserMessages.LayoutFitContentAboveMaximum, 24.0, "in");
-            if (warning.IndexOf("Closest supported total: about 24.0 in",
+                24.0, "in");
+            if (warning.IndexOf("closest possible width is about 24.0 in",
                     StringComparison.Ordinal) < 0)
             {
                 throw new InvalidOperationException(
                     "The out-of-range Fit Content warning was not readable.");
+            }
+
+            string mismatch = UserMessages.LayoutColumnCountMismatch(3, 5);
+            if (!mismatch.StartsWith(
+                    "The schedule now has 5 columns, but these widths are for 3.",
+                    StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    "The column count mismatch used the wrong counts.");
+            }
+
+            string invalidPath = UserMessages.StoredWorkbookPathRejected(
+                string.Empty, StoredWorkbookPathIssue.Empty);
+            if (CountOccurrences(invalidPath, UserMessages.NothingChanged) != 1)
+            {
+                throw new InvalidOperationException(
+                    "A stored workbook path failure did not include one unchanged-model sentence.");
             }
         }
 
@@ -543,7 +590,7 @@ namespace UiHarness
                 Label comfort = GetPrivateField<Label>(dialog, "_comfortableWidth");
                 comfort.Text = "harness estimate";
                 SetPrivateField(dialog, "_sourceSnapshot", sentinel);
-                SetPrivateField(dialog, "_dirty", true);
+                FindRadioButton(dialog, UserMessages.LayoutPolicyKeep).Checked = true;
                 RadioButton columnKeep = FindRadioButton(
                     dialog, UserMessages.LayoutPolicyKeep);
                 RadioButton rowKeep = FindRadioButton(
@@ -775,11 +822,9 @@ namespace UiHarness
                     new double[] { 1.0, 1.0 }, 1.5);
                 string totalMessage = LengthUnitHelper.ValidationMessage(
                     totalOnly, LengthUnitChoice.Millimeters, headings);
-                if (totalMessage.IndexOf("safe limit", StringComparison.Ordinal) < 0
-                    || totalMessage.IndexOf("Changed column widths must",
-                        StringComparison.Ordinal) >= 0
-                    || totalMessage.IndexOf("609.6 mm", StringComparison.Ordinal) < 0
-                    || totalMessage.IndexOf("457.2 mm", StringComparison.Ordinal) < 0)
+                if (!string.Equals(totalMessage,
+                    "The table would be 609.6 mm wide. The limit is 457.2 mm. "
+                    + "Make some columns narrower.", StringComparison.Ordinal))
                 {
                     throw new InvalidOperationException(
                         "A total-limit-only message was formatted as a range failure.");
@@ -789,15 +834,19 @@ namespace UiHarness
                     new double[] { double.NaN, 0.05, 2.5 }, 2.0);
                 string mixedMessage = LengthUnitHelper.ValidationMessage(
                     mixed, LengthUnitChoice.Inches, headings);
-                if (mixedMessage.IndexOf("do not have finite widths",
-                        StringComparison.Ordinal) < 0
-                    || mixedMessage.IndexOf("outside the allowed width range",
-                        StringComparison.Ordinal) < 0
-                    || mixedMessage.IndexOf("safe limit", StringComparison.Ordinal) < 0
-                    || CountOccurrences(mixedMessage, "1.20 to 24.00 in") != 1)
+                string[] mixedLines = mixedMessage.Split('\n');
+                if (mixedLines.Length != 2
+                    || !string.Equals(mixedLines[0],
+                        "Enter a width from 1.20 to 24.00 in for these columns: "
+                        + "A  Description; B  Code; C.", StringComparison.Ordinal)
+                    || !string.Equals(mixedLines[1],
+                        "The table would be 26.40 in wide. The limit is 24.00 in. "
+                        + "Make some columns narrower.", StringComparison.Ordinal)
+                    || CountOccurrences(mixedMessage, "1.20 to 24.00 in") != 1
+                    || mixedMessage.IndexOf(" ft", StringComparison.Ordinal) >= 0)
                 {
                     throw new InvalidOperationException(
-                        "Mixed typed validation failures were not combined once.");
+                        "Mixed width and total failures were not shown once per line.");
                 }
 
                 string parse = LengthUnitHelper.InvalidNumbersMessage(
@@ -817,6 +866,272 @@ namespace UiHarness
             {
                 CultureInfo.CurrentCulture = oldCulture;
                 CultureInfo.CurrentUICulture = oldUiCulture;
+            }
+        }
+
+        private static void CheckFailureMessageComposition()
+        {
+            const string c7 =
+                "The workbook may be damaged. If you trust this file, open it in Excel "
+                + "and save it again, then try again.\n"
+                + "Details: Worksheet content is missing for \"Sheet1\".";
+            string c1 = UserMessages.ReadFailed(c7);
+            string expectedC1 = "The Excel workbook could not be read. "
+                + UserMessages.NothingChanged + "\n\n" + c7;
+            string[] c1Lines = c1.Split('\n');
+            if (!string.Equals(c1, expectedC1, StringComparison.Ordinal)
+                || CountOccurrences(c1, UserMessages.NothingChanged) != 1
+                || CountOccurrences(c1, "Details:") != 1
+                || c1Lines.Length == 0
+                || !c1Lines[c1Lines.Length - 1].StartsWith(
+                    "Details: ", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    "The C1 wrapper did not preserve the complete C7 detail once at the end.");
+            }
+
+            const string e7NoChangeBody =
+                "Some of its text or layout could not be read. Nothing was changed. "
+                + "Do not open this schedule. It may close Revit unexpectedly.";
+            string e7NoChange = UserMessages.FallbackSnapshotFailureContent(
+                true, UserMessages.SnapshotReadOnlyDetail);
+            // The caller (ScheduleRepairService) puts the header above this body.
+            string expectedE7NoChange = e7NoChangeBody + "\n\nDetails: "
+                + UserMessages.SnapshotReadOnlyDetail;
+            if (!string.Equals(e7NoChange, expectedE7NoChange, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    "The E7 no-change message did not preserve its approved paragraph layout.");
+            }
+
+            string e7ChangesMayRemain = UserMessages.FallbackSnapshotFailureContent(
+                false, UserMessages.SnapshotReadOnlyDetail);
+            string expectedE7ChangesMayRemain = UserMessages.ChangesMayRemain
+                + " Do not open this schedule. It may close Revit unexpectedly."
+                + "\n\nDetails: " + UserMessages.SnapshotReadOnlyDetail;
+            if (!string.Equals(e7ChangesMayRemain, expectedE7ChangesMayRemain,
+                    StringComparison.Ordinal)
+                || e7ChangesMayRemain.IndexOf("reload", StringComparison.OrdinalIgnoreCase) >= 0
+                || e7ChangesMayRemain.IndexOf("try again", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                throw new InvalidOperationException(
+                    "The E7 unverified-rollback message was not truthful or complete.");
+            }
+
+            string g10NoChange = UserMessages.LayoutFitContentReadFailed(true);
+            string expectedG10NoChange = UserMessages.LayoutFitContent
+                + " could not read the whole table, so the widths were not changed. "
+                + "Reload the schedule, then try again.";
+            if (!string.Equals(g10NoChange, expectedG10NoChange, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    "The G10 no-change message did not preserve its approved wording.");
+            }
+
+            string g10ChangesMayRemain = UserMessages.LayoutFitContentReadFailed(false);
+            string expectedG10ChangesMayRemain = UserMessages.LayoutFitContent
+                + " did not finish, so the widths were not changed. "
+                + UserMessages.ChangesMayRemain;
+            if (!string.Equals(g10ChangesMayRemain, expectedG10ChangesMayRemain,
+                    StringComparison.Ordinal)
+                || g10ChangesMayRemain.IndexOf(UserMessages.ChangesMayRemain,
+                    StringComparison.Ordinal) < 0
+                || g10ChangesMayRemain.IndexOf("reload", StringComparison.OrdinalIgnoreCase) >= 0
+                || g10ChangesMayRemain.IndexOf("try again", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                throw new InvalidOperationException(
+                    "The G10 unverified-rollback message was not truthful or complete.");
+            }
+
+            string manager = UserMessages.ManagerReloadSummary(
+                0, 0, 0, 1, 0, 0, null, new[] { c1 });
+            const string managerEntry =
+                "  - The Excel workbook could not be read. Nothing was changed.\n"
+                + "    The workbook may be damaged. If you trust this file, open it in Excel "
+                + "and save it again, then try again.\n"
+                + "    Details: Worksheet content is missing for \"Sheet1\".";
+            int failedEntryStart = manager.IndexOf("Failed: 1\n", StringComparison.Ordinal);
+            if (!manager.StartsWith("Reload finished.\n\n", StringComparison.Ordinal)
+                || failedEntryStart < 0
+                || !string.Equals(manager.Substring(failedEntryStart + "Failed: 1\n".Length),
+                    managerEntry, StringComparison.Ordinal)
+                || managerEntry.IndexOf("\n\n", StringComparison.Ordinal) >= 0)
+            {
+                throw new InvalidOperationException(
+                    "Manager reload summary did not keep a multiline failure entry compact and indented.");
+            }
+        }
+
+        private static void CheckConfirmationMessageComposition()
+        {
+            const string path = @"X:\Shared\Budget.xlsx";
+            const string scheduleName = "Schedule One";
+            const string cancel = "If you cancel, this schedule will not be changed.";
+            const string noRecord =
+                "There is no record of which workbook this schedule used before, so check the file.";
+            const string upgrade =
+                "After the upgrade, older versions of Excel Schedule Link can no longer reload this schedule "
+                + "or change its column widths. The table itself stays visible.";
+            const string widthRisk =
+                "Reloading also replaces the column widths, because this link is set to "
+                + "\"Recalculate from Excel on reload\".";
+            const string keepWidths =
+                "To keep the current widths, cancel and open Column Widths. Choose "
+                + "\"Keep these widths on reload\", click Apply, then reload.";
+            const string creatorLocation =
+                "This location may lead to a different file on your computer. "
+                + "If you are not sure, cancel and check the file first.";
+            string[] creators = { "Alex", "" };
+            bool[] flags = { false, true };
+
+            foreach (string creator in creators)
+            {
+                string creatorSentence = string.IsNullOrWhiteSpace(creator)
+                    ? "Another user may have created this link."
+                    : "\"" + creator + "\" created this link.";
+
+                foreach (bool widthWarning in flags)
+                {
+                    foreach (bool knownUnsafe in flags)
+                    {
+                        List<string> k4 = new List<string>
+                        {
+                            path,
+                            creatorSentence + " The workbook is not the same as when it was last loaded. "
+                                + "Someone may have edited it, or this location may lead to a different file "
+                                + "on your computer.",
+                            "Reloading replaces the table in \"" + scheduleName
+                                + "\" with this workbook's contents. If you are not sure, cancel and check "
+                                + "the file first."
+                        };
+                        if (widthWarning)
+                        {
+                            k4.Add(widthRisk);
+                            if (!knownUnsafe) k4.Add(keepWidths);
+                        }
+                        k4.Add(cancel);
+                        AssertConfirmationMessage(
+                            UserMessages.ReloadStrongContent(
+                                path, scheduleName, creator, widthWarning, knownUnsafe),
+                            JoinConfirmationParagraphs(k4),
+                            "K4 creator=" + creatorSentence + ", widthWarning=" + widthWarning
+                                + ", knownUnsafe=" + knownUnsafe);
+
+                        foreach (bool isLegacy in flags)
+                        {
+                            foreach (bool strong in flags)
+                            {
+                                List<string> k5 = new List<string>
+                                {
+                                    path,
+                                    "This link was made with an older version of Excel Schedule Link. "
+                                        + noRecord,
+                                    "Reloading replaces the table in \"" + scheduleName
+                                        + "\" with this workbook's contents. After that, a confirmation will appear "
+                                        + "if the workbook changes."
+                                };
+                                if (isLegacy) k5.Add("Reloading also upgrades the link. " + upgrade);
+                                if (strong) k5.Add(creatorSentence + " " + creatorLocation);
+                                if (widthWarning)
+                                {
+                                    k5.Add(widthRisk);
+                                    if (!knownUnsafe) k5.Add(keepWidths);
+                                }
+                                k5.Add(cancel);
+                                AssertConfirmationMessage(
+                                    UserMessages.ReloadUnknownContent(
+                                        path, scheduleName, creator, isLegacy, strong,
+                                        widthWarning, knownUnsafe),
+                                    JoinConfirmationParagraphs(k5),
+                                    "K5 creator=" + creatorSentence + ", legacy=" + isLegacy
+                                        + ", strong=" + strong + ", widthWarning=" + widthWarning
+                                        + ", knownUnsafe=" + knownUnsafe);
+                            }
+                        }
+
+                    }
+                }
+
+                foreach (bool knownUnsafe in flags)
+                {
+                    List<string> k6 = new List<string>
+                    {
+                        creatorSentence + " It is set to \"Recalculate from Excel on reload\", "
+                            + "so reloading replaces the column widths in \"" + scheduleName
+                            + "\", including any that another user set by hand."
+                    };
+                    if (!knownUnsafe) k6.Add(keepWidths);
+                    k6.Add(cancel);
+                    AssertConfirmationMessage(
+                        UserMessages.ReloadWidthWarningContent(
+                            creator, scheduleName, knownUnsafe),
+                        JoinConfirmationParagraphs(k6),
+                        "K6 creator=" + creatorSentence + ", knownUnsafe=" + knownUnsafe);
+                }
+
+                foreach (bool isLegacy in flags)
+                {
+                    foreach (bool strong in flags)
+                    {
+                        List<string> k8 = new List<string>
+                        {
+                            path,
+                            noRecord + " Another confirmation will appear on reload."
+                        };
+                        if (isLegacy) k8.Add("This also upgrades the link. " + upgrade);
+                        if (strong) k8.Add(creatorSentence + " " + creatorLocation);
+                        k8.Add(cancel);
+                        AssertConfirmationMessage(
+                            UserMessages.LayoutSourceUnknownContent(
+                                path, creator, isLegacy, strong),
+                            JoinConfirmationParagraphs(k8),
+                            "K8 creator=" + creatorSentence + ", legacy=" + isLegacy
+                                + ", strong=" + strong);
+                    }
+                }
+
+                foreach (bool crossUser in flags)
+                {
+                    List<string> k9 = new List<string>
+                    {
+                        path,
+                        "The workbook has changed since it was last loaded. Only the layout will be "
+                            + "updated. To update the text, reload the schedule."
+                    };
+                    if (crossUser) k9.Add(creatorSentence + " " + creatorLocation);
+                    k9.Add(cancel);
+                    AssertConfirmationMessage(
+                        UserMessages.LayoutSourceChangedContent(path, creator, crossUser),
+                        JoinConfirmationParagraphs(k9),
+                        "K9 creator=" + creatorSentence + ", crossUser=" + crossUser);
+                }
+            }
+        }
+
+        private static string JoinConfirmationParagraphs(List<string> paragraphs)
+        {
+            return string.Join("\n\n", paragraphs.ToArray());
+        }
+
+        private static void AssertConfirmationMessage(
+            string actual, string expected, string scenario)
+        {
+            const string cancel = "If you cancel, this schedule will not be changed.";
+            string[] forbidden = { "bytes", "baseline", "resolved", "legacy", "unknown creator" };
+            if (!string.Equals(actual, expected, StringComparison.Ordinal)
+                || CountOccurrences(actual, cancel) != 1
+                || actual.IndexOf("\n\n\n", StringComparison.Ordinal) >= 0)
+            {
+                throw new InvalidOperationException(
+                    scenario + " did not match the approved paragraphs or spacing.");
+            }
+            foreach (string word in forbidden)
+            {
+                if (actual.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    throw new InvalidOperationException(
+                        scenario + " included the forbidden term '" + word + "'.");
+                }
             }
         }
 
@@ -1223,7 +1538,7 @@ namespace UiHarness
             ReloadOutcome success = NewSuccessfulOutcome();
             success.RowHeightsRejected = 0;
             string noRows = UserMessages.ReloadOutcomeMessage(success);
-            if (noRows.IndexOf("Revit did not keep the saved height",
+            if (noRows.IndexOf("The saved height could not be used for",
                 StringComparison.Ordinal) >= 0)
             {
                 throw new InvalidOperationException("A zero row count produced a row note.");
@@ -1280,12 +1595,113 @@ namespace UiHarness
         private static void CheckRowFitPolicyHint()
         {
             string expected =
-                "Fit-to-text also fits rows when you apply column widths. Keep preserves current heights.";
+                "With \"Fit rows to text on reload\", clicking Apply also fits the rows. Row heights set by hand are replaced.";
             if (UserMessages.LayoutRowPolicyHint != expected)
             {
                 throw new InvalidOperationException(
                     "The row-policy hint did not use the shared fit-to-text wording.");
             }
+        }
+
+        private static void CheckApprovedSuccessAndStatusMessages()
+        {
+            const string name = "Sample Workbook - Data";
+            if (UserMessages.ReloadUnknownContent(
+                null, name, null, false, false, false, false).IndexOf(
+                    "After that, a confirmation will appear if the workbook changes.",
+                    StringComparison.Ordinal) < 0)
+                throw new InvalidOperationException("U1 confirmation wording was incorrect.");
+            AssertExact(UserMessages.RepairReviewHint,
+                "A confirmation will appear before each repair.", "U2 repair hint");
+            AssertExact(UserMessages.AutomaticNotNowHint,
+                "Nothing will be changed. To repair them later, open Link Manager and click Check and repair.",
+                "U3 Not now hint");
+            AssertExact(UserMessages.FallbackRebuildHint,
+                "The schedule can still be reloaded from Excel later.", "U4 rebuild hint");
+            AssertExact(UserMessages.ReviewRepairContent(false),
+                "Repairing replaces the table with the workbook's current contents. "
+                    + "The schedule keeps its name and its places on sheets. "
+                    + "More confirmations may appear before it is changed.\n\n"
+                    + "If you skip or cancel, this schedule will not be changed, and the review will continue.",
+                "U5 repair confirmation");
+            AssertExact(UserMessages.ReviewRepairReloadHint,
+                "If the workbook cannot be read, a repair without it will be offered.",
+                "U6 reload hint");
+            if (UserMessages.LayoutSourceUnknownContent(null, null, false, false).IndexOf(
+                "Another confirmation will appear on reload.", StringComparison.Ordinal) < 0)
+                throw new InvalidOperationException("U7 confirmation wording was incorrect.");
+            AssertExact(UserMessages.WorksharingAdvisoryContent,
+                "Keep linked workbooks in a shared location that has the same path on every computer. "
+                    + "Otherwise, a link can lead to a different file for another user.\n\n"
+                    + "If a workbook has changed, a confirmation appears before a schedule is reloaded. "
+                    + "Reload all skips that schedule instead.\n\n"
+                    + "Your action continues when you close this message.",
+                "U8 advisory");
+            AssertExact(UserMessages.LayoutUnsavedMain,
+                "Some changes are not applied. Apply them before closing Column Widths?\n\n"
+                    + "If you do not apply them, they will be lost.",
+                "U9 unsaved changes");
+
+            if (UserMessages.LinkSucceeded(name, 3, 2)
+                != "\"Sample Workbook - Data\" was created from Excel (3 rows x 2 columns).")
+                throw new InvalidOperationException("S1 did not match the approved wording.");
+
+            ReloadOutcome outcome = NewSuccessfulOutcome();
+            outcome.Identity = SourceIdentityState.Match;
+            string prefix = "\"Sample Workbook - Data\" was reloaded (3 rows x 2 columns).\n";
+            if (UserMessages.ReloadSucceeded(outcome)
+                != prefix + "The workbook has not changed since it was last loaded.")
+                throw new InvalidOperationException("S2 did not match the approved wording.");
+            outcome.Identity = SourceIdentityState.Differs;
+            if (UserMessages.ReloadSucceeded(outcome)
+                != prefix + "The table was updated from the changed workbook.")
+                throw new InvalidOperationException("S3 did not match the approved wording.");
+            outcome.Identity = SourceIdentityState.Unknown;
+            if (UserMessages.ReloadSucceeded(outcome)
+                != prefix + "From now on, a confirmation will appear before reloading if the workbook has changed.")
+                throw new InvalidOperationException("S4 did not match the approved wording.");
+            if (UserMessages.LayoutApplied(name)
+                != "The layout of \"Sample Workbook - Data\" was updated.")
+                throw new InvalidOperationException("S5 did not match the approved wording.");
+            outcome.UnsafeStylesRepaired = true;
+            AssertExact(UserMessages.ReloadSucceeded(outcome),
+                prefix + "From now on, a confirmation will appear before reloading if the workbook has changed."
+                    + "\nThe schedule was repaired and is now safe to open.",
+                "S6");
+            if (UserMessages.RebuiltScheduleSafe(name)
+                != "\"Sample Workbook - Data\" was rebuilt and is now safe to open. It was not updated from Excel.")
+                throw new InvalidOperationException("S7 did not match the approved wording.");
+
+            if (UserMessages.ManagerAllCells != "(all cells)"
+                || UserMessages.ManagerStatusMissing != "Workbook not found"
+                || UserMessages.ManagerStatusFound != "Workbook found"
+                || UserMessages.ManagerStatusConfirmOnReload != "Confirm on reload"
+                || UserMessages.ManagerStatusNetworkNotApproved != "Server not allowed yet"
+                || UserMessages.ManagerStatusInvalidPath != "Location cannot be used"
+                || StyleIntegrityDisplay.Safe != "Safe"
+                || StyleIntegrityDisplay.Unsafe != "Unsafe - do not open"
+                || StyleIntegrityDisplay.NotChecked != "Not checked - do not open")
+                throw new InvalidOperationException("Link Manager status or safety wording changed.");
+
+            StyleIntegrityBulkSummary zero = new StyleIntegrityBulkSummary
+            {
+                Safe = 2, Unsafe = 0, NotChecked = 1
+            };
+            if (UserMessages.CheckAndRepairSummary(zero, null)
+                != "Check finished.\n\nSafe: 2\nUnsafe: 0\nNot checked: 1")
+                throw new InvalidOperationException("Zero-counter summary was incorrect.");
+            zero.RepairFailed = 1;
+            if (UserMessages.CheckAndRepairSummary(zero, null)
+                != "Check finished.\n\nSafe: 2\nUnsafe: 0\nNot checked: 1\n"
+                + "Repaired from workbook: 0\nRebuilt from current table: 0\n"
+                + "Repair failed: 1\nSkipped: 0")
+                throw new InvalidOperationException("Non-zero summary was incorrect.");
+        }
+
+        private static void AssertExact(string actual, string expected, string label)
+        {
+            if (!string.Equals(actual, expected, StringComparison.Ordinal))
+                throw new InvalidOperationException(label + " did not match the approved wording.");
         }
 
         private static void CheckKeepRowNoticeFormatting()
@@ -1325,21 +1741,21 @@ namespace UiHarness
             ExpectExactNote(UserMessages.RowsMayHideTextNote(0, "Panel Loads"),
                 string.Empty);
             ExpectExactNote(UserMessages.RowsMayHideTextNote(2),
-                "Text may be hidden in 2 row(s): the rows could not be fitted to their text.");
+                "Text may be hidden in 2 row(s). Check them on the sheet, and make the rows taller if needed.");
             ExpectExactNote(UserMessages.RowsMayHideTextNote(2, "Panel Loads"),
-                "\"Panel Loads\": Text may be hidden in 2 row(s): "
-                + "the rows could not be fitted to their text.");
+                "\"Panel Loads\": Text may be hidden in 2 row(s). "
+                + "Check them on the sheet, and make the rows taller if needed.");
             ExpectExactNote(UserMessages.RowsMayHideTextNote(null),
-                "Rows could not be fitted to their text because measurements were "
-                + "unavailable. Check for hidden text.");
+                "Row heights could not be adjusted to the text. Check the sheet for hidden text.");
             ExpectExactNote(UserMessages.RowsMayHideTextNote(null, "Panel Loads"),
-                "\"Panel Loads\": Rows could not be fitted to their text because "
-                + "measurements were unavailable. Check for hidden text.");
+                "\"Panel Loads\": Row heights could not be adjusted to the text. "
+                + "Check the sheet for hidden text.");
 
             ReloadOutcome success = NewSuccessfulOutcome();
             string zero = UserMessages.ReloadOutcomeMessage(success);
             if (zero.IndexOf("Text may be hidden in ", StringComparison.Ordinal) >= 0
-                || zero.IndexOf("measurements were unavailable", StringComparison.Ordinal) >= 0)
+                || zero.IndexOf("Row heights could not be adjusted to the text.",
+                    StringComparison.Ordinal) >= 0)
             {
                 throw new InvalidOperationException(
                     "A zero fitted-row count produced a success note.");
@@ -1434,7 +1850,7 @@ namespace UiHarness
             }
 
             string initialLink = UserMessages.AppendRenderNotes(
-                "Created linked schedule \"Sample\".", 3, 2,
+                "\"Sample\" was created from Excel (3 rows x 2 columns).", 3, 2,
                 false, false, 0, scheduleName: "Sample",
                 rowsMayHideText: 2);
             string initialNote = UserMessages.RowsMayHideTextNote(2, "Sample");
@@ -1541,6 +1957,8 @@ namespace UiHarness
 
         private delegate bool EnumThreadWindowsProc(IntPtr window, IntPtr parameter);
 
+        private delegate bool EnumChildWindowsProc(IntPtr window, IntPtr parameter);
+
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern bool EnumThreadWindows(uint threadId,
             EnumThreadWindowsProc callback, IntPtr parameter);
@@ -1557,10 +1975,40 @@ namespace UiHarness
         private static extern bool PostMessage(IntPtr window, uint message,
             IntPtr wParam, IntPtr lParam);
 
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Auto)]
+        private static extern bool EnumChildWindows(
+            IntPtr parent, EnumChildWindowsProc callback, IntPtr parameter);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Auto)]
+        private static extern int GetWindowText(IntPtr window, StringBuilder text,
+            int capacity);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr window, uint message,
+            IntPtr wParam, IntPtr lParam);
+
         [System.Runtime.InteropServices.DllImport("kernel32.dll")]
         private static extern uint GetCurrentThreadId();
 
         private const uint WmClose = 0x0010;
+        private const uint WmSysCommand = 0x0112;
+        private const uint BmClick = 0x00F5;
+        private const int ScClose = 0xF060;
+
+        private static void BeginTypedGridEdit(LayoutDialog dialog)
+        {
+            DataGridView grid = GetPrivateField<DataGridView>(dialog, "_grid");
+            grid.CurrentCell = grid.Rows[0].Cells["width"];
+            grid.Focus();
+            if (!grid.BeginEdit(true))
+                throw new InvalidOperationException("The grid did not enter edit mode.");
+            DataGridViewTextBoxEditingControl editor =
+                grid.EditingControl as DataGridViewTextBoxEditingControl;
+            if (editor == null)
+                throw new InvalidOperationException("The width cell has no editing control.");
+            editor.Text = GetPrivateField<LengthUnitChoice>(dialog, "_unit")
+                == LengthUnitChoice.Millimeters ? "150" : "6";
+        }
 
         private static int RunDismissingMessageBoxes(Action action)
         {
@@ -1591,6 +2039,278 @@ namespace UiHarness
                 timer.Stop();
             }
             return dismissed;
+        }
+
+        private static ModalActionResult RunModalAction(
+            LayoutDialog dialog, string action, params int[] answers)
+        {
+            ModalActionResult result = new ModalActionResult();
+            int handled = 0;
+            bool actionSent = false;
+            bool forcedToCloseAfterStillOpen = false;
+            bool retrySecondSent = false;
+            bool callbackRequestsSent = false;
+            bool laterXSent = false;
+            int ticksAfterAction = 0;
+            DateTime deadline = DateTime.UtcNow.AddSeconds(8);
+            using (Timer timer = new Timer { Interval = 25 })
+            {
+                timer.Tick += delegate
+                {
+                    if (action == "callback-reentrant" && actionSent
+                        && !callbackRequestsSent && HasVisibleMessageBox())
+                    {
+                        result.ReentrantApplyWasInProgress =
+                            GetPrivateField<bool>(dialog, "_applying");
+                        if (result.ReentrantApplyWasInProgress)
+                        {
+                            InvokePrivate(dialog, "OnApplyNow", dialog, EventArgs.Empty);
+                            InvokePrivate(dialog, "OnCloseClicked", dialog, EventArgs.Empty);
+                            InvokePrivate(dialog, "OnOpenScheduleView", dialog, EventArgs.Empty);
+                            bool dirty = GetPrivateField<bool>(dialog, "_dirty");
+                            SetPrivateField(dialog, "_dirty", false);
+                            SendMessage(dialog.Handle, WmSysCommand,
+                                new IntPtr(ScClose), IntPtr.Zero);
+                            result.ReentrantXWasCancelledWhileApplying = dialog.Visible;
+                            SetPrivateField(dialog, "_dirty", dirty);
+                        }
+                        callbackRequestsSent = true;
+                    }
+
+                    if (handled < answers.Length
+                        && (action != "callback-reentrant" || callbackRequestsSent)
+                        && TryAnswerMessageBox(answers[handled]))
+                    {
+                        if (answers[handled] == 6 || answers[handled] == 7
+                            || answers[handled] == 2)
+                            result.UnsavedQuestions++;
+                        handled++;
+                        result.MessageBoxes++;
+                    }
+
+                    if (!actionSent && dialog.Visible)
+                    {
+                        actionSent = true;
+                        result.DirtyBeforeAction = GetPrivateField<bool>(dialog, "_dirty");
+                        if (action == "apply")
+                            InvokePrivate(dialog, "OnApplyNow", dialog, EventArgs.Empty);
+                        else if (action == "apply-close" || action == "apply-close-clean")
+                            InvokePrivate(dialog, "OnApplyAndClose", dialog, EventArgs.Empty);
+                        else if (action == "retry")
+                            InvokePrivate(dialog, "OnApplyAndClose", dialog, EventArgs.Empty);
+                        else if (action.StartsWith("close", StringComparison.Ordinal))
+                            InvokePrivate(dialog, "OnCloseClicked", dialog, EventArgs.Empty);
+                        else if (action.StartsWith("open", StringComparison.Ordinal))
+                            InvokePrivate(dialog, "OnOpenScheduleView", dialog, EventArgs.Empty);
+                        else if (action.StartsWith("x-", StringComparison.Ordinal))
+                        {
+                            if (action == "x-edit-yes" || action == "x-edit-cancel")
+                                BeginTypedGridEdit(dialog);
+                            PostMessage(dialog.Handle, WmSysCommand,
+                                new IntPtr(ScClose), IntPtr.Zero);
+                        }
+                        else if (action == "button-click")
+                        {
+                            TextBox target = GetPrivateField<TextBox>(dialog, "_targetTotal");
+                            DataGridView grid = GetPrivateField<DataGridView>(dialog, "_grid");
+                            BeginTypedGridEdit(dialog);
+                            target.Focus();
+                            grid.Focus();
+                            Application.DoEvents();
+                            GetPrivateField<Button>(dialog, "_applyClose").PerformClick();
+                        }
+                        else if (action == "focus-apply")
+                        {
+                            DataGridView grid = GetPrivateField<DataGridView>(dialog, "_grid");
+                            grid.Focus();
+                            InvokePrivate(dialog, "OnApplyNow", dialog, EventArgs.Empty);
+                            result.CallbackControlsEnabledAfterReturn =
+                                GetPrivateField<TableLayoutPanel>(dialog, "_root").Enabled
+                                && grid.Enabled
+                                && GetPrivateField<RadioButton>(dialog, "_policyKeep").Enabled
+                                && GetPrivateField<RadioButton>(dialog, "_policyRecalculate").Enabled
+                                && GetPrivateField<RadioButton>(dialog, "_rowPolicyDefault").Enabled
+                                && GetPrivateField<RadioButton>(dialog, "_rowPolicyKeep").Enabled
+                                && FindButtonByText(dialog, UserMessages.LayoutFitContent).Enabled
+                                && FindButtonByText(dialog, UserMessages.LayoutDistributeEvenly).Enabled
+                                && FindButtonByText(dialog, UserMessages.LayoutRestoreExcel).Enabled
+                                && FindButtonByText(dialog, UserMessages.LayoutFitToTotal).Enabled;
+                            result.CallbackFocusRestoredAfterReturn = grid.ContainsFocus;
+                        }
+                        else if (action == "callback-reentrant")
+                            InvokePrivate(dialog, "OnApplyNow", dialog, EventArgs.Empty);
+                        else if (action == "apply-then-discard")
+                        {
+                            InvokePrivate(dialog, "OnApplyNow", dialog, EventArgs.Empty);
+                            DataGridView grid = GetPrivateField<DataGridView>(dialog, "_grid");
+                            grid.Rows[0].Cells["width"].Value = "100";
+                            InvokeCellEndEdit(dialog, grid, 0);
+                            InvokePrivate(dialog, "OnCloseClicked", dialog, EventArgs.Empty);
+                        }
+                        else if (action == "focus-clear-leave")
+                        {
+                            TextBox target = GetPrivateField<TextBox>(dialog, "_targetTotal");
+                            DataGridView grid = GetPrivateField<DataGridView>(dialog, "_grid");
+                            target.Focus();
+                            target.Text = "   ";
+                            grid.Focus();
+                            Application.DoEvents();
+                        }
+                        else if (action == "clear-then-edit")
+                        {
+                            TextBox target = GetPrivateField<TextBox>(dialog, "_targetTotal");
+                            DataGridView grid = GetPrivateField<DataGridView>(dialog, "_grid");
+                            LengthUnitChoice unit = GetPrivateField<LengthUnitChoice>(dialog, "_unit");
+                            target.Focus();
+                            target.Text = unit == LengthUnitChoice.Millimeters ? "500" : "20";
+                            target.Clear();
+                            grid.Focus();
+                            Application.DoEvents();
+                            grid.Rows[0].Cells["width"].Value = unit == LengthUnitChoice.Millimeters
+                                ? "151.3" : "6.13";
+                            InvokeCellEndEdit(dialog, grid, 0);
+                            InvokePrivate(dialog, "OnFitToTotal", dialog, EventArgs.Empty);
+                        }
+                    }
+
+                    if (action == "retry" && actionSent && !retrySecondSent
+                        && handled == answers.Length && !HasVisibleMessageBox()
+                        && !GetPrivateField<bool>(dialog, "_applying")
+                        && dialog.Visible)
+                    {
+                        result.RetryDialogVisibleBetweenAttempts = dialog.Visible;
+                        if (!result.RetryDialogVisibleBetweenAttempts)
+                            throw new InvalidOperationException(
+                                "The dialog closed between refusal and corrected retry.");
+                        DataGridView grid = GetPrivateField<DataGridView>(dialog, "_grid");
+                        grid.Rows[0].Cells["width"].Value = "125";
+                        InvokeCellEndEdit(dialog, grid, 0);
+                        retrySecondSent = true;
+                        InvokePrivate(dialog, "OnApplyAndClose", dialog, EventArgs.Empty);
+                    }
+
+                    if (action == "callback-reentrant" && callbackRequestsSent
+                        && handled > 0 && !laterXSent && dialog.Visible
+                        && !GetPrivateField<bool>(dialog, "_applying")
+                        && !HasVisibleMessageBox())
+                    {
+                        laterXSent = true;
+                        PostMessage(dialog.Handle, WmSysCommand,
+                            new IntPtr(ScClose), IntPtr.Zero);
+                    }
+
+                    if (actionSent && dialog.Visible) ticksAfterAction++;
+                    if (DateTime.UtcNow >= deadline)
+                    {
+                        result.TimedOut = true;
+                        CloseVisibleMessageBox();
+                        if (dialog.Visible)
+                        {
+                            SetPrivateField(dialog, "_dirty", false);
+                            dialog.DialogResult = DialogResult.Cancel;
+                        }
+                        return;
+                    }
+
+                    if (actionSent && ticksAfterAction > 1 && dialog.Visible
+                        && dialog.DialogResult == DialogResult.None
+                        && handled == answers.Length && !HasVisibleMessageBox())
+                    {
+                        result.StayedOpenAfterAction = true;
+                        result.DirtyAfterAction = GetPrivateField<bool>(dialog, "_dirty");
+                        result.OutcomeAction = dialog.Outcome.Action;
+                        result.AppliedMessage = dialog.Outcome.AppliedMessage;
+                        forcedToCloseAfterStillOpen = true;
+                        dialog.Outcome.Action = LayoutDialogAction.DiscardAndClose;
+                        dialog.DialogResult = DialogResult.Cancel;
+                    }
+                };
+                timer.Start();
+                result.ReturnCode = dialog.ShowDialog();
+                timer.Stop();
+            }
+            result.StayedOpenAfterAction = forcedToCloseAfterStillOpen
+                && result.ReturnCode == DialogResult.Cancel
+                && !GetPrivateField<bool>(dialog, "_fatalRegenerationFailure");
+            if (!actionSent) result.TimedOut = true;
+            if (!forcedToCloseAfterStillOpen || result.ReturnCode == DialogResult.OK)
+            {
+                result.OutcomeAction = dialog.Outcome.Action;
+                result.AppliedMessage = dialog.Outcome.AppliedMessage;
+            }
+            return result;
+        }
+
+        private static bool TryAnswerMessageBox(int answer)
+        {
+            string caption = answer == 6 ? "Yes" : answer == 7 ? "No"
+                : answer == 2 ? "Cancel" : "OK";
+            IntPtr found = IntPtr.Zero;
+            EnumThreadWindows(GetCurrentThreadId(),
+                delegate (IntPtr window, IntPtr parameter)
+                {
+                    StringBuilder name = new StringBuilder(32);
+                    GetClassName(window, name, name.Capacity);
+                    if (name.ToString() == "#32770" && IsWindowVisible(window))
+                    {
+                        found = window;
+                        return false;
+                    }
+                    return true;
+                }, IntPtr.Zero);
+            if (found == IntPtr.Zero) return false;
+
+            bool clicked = false;
+            EnumChildWindows(found,
+                delegate (IntPtr child, IntPtr parameter)
+                {
+                    StringBuilder childClass = new StringBuilder(32);
+                    GetClassName(child, childClass, childClass.Capacity);
+                    if (childClass.ToString() != "Button") return true;
+                    StringBuilder childText = new StringBuilder(64);
+                    GetWindowText(child, childText, childText.Capacity);
+                    if (!string.Equals(childText.ToString(), caption,
+                        StringComparison.OrdinalIgnoreCase)) return true;
+                    SendMessage(child, BmClick, IntPtr.Zero, IntPtr.Zero);
+                    clicked = true;
+                    return false;
+                }, IntPtr.Zero);
+            if (!clicked) SendMessage(found, WmCommand, new IntPtr(answer), IntPtr.Zero);
+            return true;
+        }
+
+        private static bool HasVisibleMessageBox()
+        {
+            bool found = false;
+            EnumThreadWindows(GetCurrentThreadId(),
+                delegate (IntPtr window, IntPtr parameter)
+                {
+                    StringBuilder name = new StringBuilder(32);
+                    GetClassName(window, name, name.Capacity);
+                    if (name.ToString() == "#32770" && IsWindowVisible(window))
+                    {
+                        found = true;
+                        return false;
+                    }
+                    return true;
+                }, IntPtr.Zero);
+            return found;
+        }
+
+        private static void CloseVisibleMessageBox()
+        {
+            EnumThreadWindows(GetCurrentThreadId(),
+                delegate (IntPtr window, IntPtr parameter)
+                {
+                    StringBuilder name = new StringBuilder(32);
+                    GetClassName(window, name, name.Capacity);
+                    if (name.ToString() == "#32770" && IsWindowVisible(window))
+                    {
+                        PostMessage(window, WmClose, IntPtr.Zero, IntPtr.Zero);
+                        return false;
+                    }
+                    return true;
+                }, IntPtr.Zero);
         }
 
         private static void InvokePrivate(
@@ -1932,6 +2652,752 @@ namespace UiHarness
             }
         }
 
+        private static void CheckLayoutApplyRoutes()
+        {
+            string[] actions = { "apply", "apply-close", "close-yes", "open-yes", "x-yes" };
+            foreach (string action in actions)
+            {
+                CheckApplyRoute(action, "success");
+                CheckApplyRoute(action, "decline");
+                CheckApplyRoute(action, "refusal");
+                CheckApplyRoute(action, "fatal");
+            }
+            CheckApplyRoute("apply-close-clean", "success");
+
+            int calls = 0;
+            bool correctedWidthReceived = false;
+            using (LayoutDialog dialog = CreateLayoutDialogWithFeet(
+                new[] { 0.4, 0.75 }, LengthUnitChoice.Millimeters,
+                ColumnWidthMode.ApplyExcelWidths, RowHeightMode.UseDefaultHeights,
+                delegate (double[] feet, ColumnWidthMode mode, RowHeightMode rowMode,
+                    LayoutSourceSnapshot snapshot)
+                {
+                    calls++;
+                    if (calls == 2)
+                    {
+                        correctedWidthReceived = Math.Abs(feet[0]
+                            - LengthUnitHelper.ToFeet(125.0, LengthUnitChoice.Millimeters))
+                            <= LayoutOps.Tolerance;
+                    }
+                    return calls == 1
+                        ? LayoutApplyResult.Failed("harness: refused", new[] { 0 })
+                        : new LayoutApplyResult { Success = true, UserMessage = "harness: applied" };
+                }))
+            {
+                FindRadioButton(dialog, UserMessages.LayoutPolicyKeep).Checked = true;
+                ModalActionResult modal = RunModalAction(dialog, "retry", 1);
+                if (modal.MessageBoxes != 1 || calls != 2 || !correctedWidthReceived
+                    || !modal.RetryDialogVisibleBetweenAttempts
+                    || modal.TimedOut || modal.ReturnCode != DialogResult.OK
+                    || modal.OutcomeAction != LayoutDialogAction.ApplyAndClose
+                    || string.IsNullOrEmpty(modal.AppliedMessage))
+                {
+                    throw new InvalidOperationException(
+                        "A refusal, dismissal, correction and retry did not complete in one modal session: calls="
+                        + calls + " corrected=" + correctedWidthReceived + " boxes=" + modal.MessageBoxes
+                        + " result=" + modal.ReturnCode + " action=" + modal.OutcomeAction
+                        + " timedOut=" + modal.TimedOut);
+                }
+            }
+        }
+
+        private static void CheckApplyRoute(string action, string resultKind)
+        {
+            int calls = 0;
+            double[] initial = { 0.4, 0.75 };
+            double[] receivedFeet = null;
+            ColumnWidthMode receivedColumnMode = (ColumnWidthMode)(-1);
+            RowHeightMode receivedRowMode = (RowHeightMode)(-1);
+            LayoutSourceSnapshot receivedSnapshot = null;
+            LayoutSourceSnapshot snapshot = new LayoutSourceSnapshot
+            {
+                ResolvedPath = "harness.xlsx"
+            };
+            FitContentResult fit = ComputeHarnessFit(initial);
+            Func<double[], ColumnWidthMode, RowHeightMode, LayoutSourceSnapshot,
+                LayoutApplyResult> apply = delegate (double[] feet,
+                    ColumnWidthMode columnMode, RowHeightMode rowMode,
+                    LayoutSourceSnapshot sourceSnapshot)
+                {
+                    calls++;
+                    receivedFeet = (double[])feet.Clone();
+                    receivedColumnMode = columnMode;
+                    receivedRowMode = rowMode;
+                    receivedSnapshot = sourceSnapshot;
+                    if (resultKind == "decline") return null;
+                    if (resultKind == "refusal")
+                        return LayoutApplyResult.Failed("harness: refused", new[] { 0 });
+                    if (resultKind == "fatal")
+                        return LayoutApplyResult.RegenerationFailed();
+                    return new LayoutApplyResult { Success = true, UserMessage = "harness: applied" };
+                };
+
+            using (LayoutDialog dialog = new LayoutDialog(
+                "Sample Workbook - Data", initial, ColumnWidthMode.ApplyExcelWidths,
+                RowHeightMode.UseDefaultHeights, LengthUnitChoice.Millimeters,
+                BuildHarnessHeadings(initial.Length),
+                delegate (double[] feet) { return ComputeHarnessFit(feet); },
+                delegate { return ExcelWidthResult.Failed("harness: no workbook"); },
+                apply))
+            {
+                if (action != "apply-close-clean")
+                    FindRadioButton(dialog, UserMessages.LayoutPolicyKeep).Checked = true;
+                SetPrivateField(dialog, "_sourceSnapshot", snapshot);
+                SetPrivateField(dialog, "_fitContentDiagnostics", fit.FixedTotal);
+                string targetBefore = GetPrivateField<TextBox>(dialog, "_targetTotal").Text;
+                bool keepBefore = GetPrivateField<RadioButton>(dialog, "_policyKeep").Checked;
+                bool rowKeepBefore = GetPrivateField<RadioButton>(dialog, "_rowPolicyKeep").Checked;
+                bool asksBeforeApply = action == "close-yes"
+                    || action == "open-yes" || action == "x-yes";
+                List<int> answers = new List<int>();
+                if (asksBeforeApply) answers.Add(6);
+                if (resultKind == "refusal" || resultKind == "fatal") answers.Add(1);
+                ModalActionResult modal = RunModalAction(dialog, action, answers.ToArray());
+                bool fatal = resultKind == "fatal";
+                bool refusal = resultKind == "refusal";
+                bool success = resultKind == "success";
+                LayoutDialogAction expectedAction = !success
+                    ? LayoutDialogAction.Cancelled
+                    : action == "open-yes"
+                        ? LayoutDialogAction.ApplyAndOpenSchedule
+                        : action == "apply-close-clean" || action == "apply-close"
+                            || action == "close-yes" || action == "x-yes"
+                                ? LayoutDialogAction.ApplyAndClose
+                                : LayoutDialogAction.Cancelled;
+                bool shouldStay = (action == "apply" && !fatal)
+                    || resultKind == "decline" || refusal;
+                int expectedBoxes = asksBeforeApply ? 1 : 0;
+                if (refusal || fatal) expectedBoxes++;
+                if (calls != 1 || modal.StayedOpenAfterAction != shouldStay
+                    || modal.MessageBoxes != expectedBoxes || modal.TimedOut
+                    || modal.OutcomeAction != expectedAction
+                    || (action == "x-yes" && (resultKind == "decline" || refusal)
+                        && modal.UnsavedQuestions != 1)
+                    || (fatal && modal.ReturnCode != DialogResult.Cancel)
+                    || (success && action != "apply" && modal.ReturnCode != DialogResult.OK))
+                {
+                    throw new InvalidOperationException(
+                        "Apply route mismatch: " + action + " / " + resultKind
+                        + " calls=" + calls + " stayed=" + modal.StayedOpenAfterAction
+                        + " boxes=" + modal.MessageBoxes + " unsaved=" + modal.UnsavedQuestions
+                        + " result=" + modal.ReturnCode + " outcome=" + modal.OutcomeAction
+                        + " expected=" + expectedAction + " timedOut=" + modal.TimedOut);
+                }
+                ColumnWidthMode expectedColumnMode = action == "apply-close-clean"
+                    ? ColumnWidthMode.ApplyExcelWidths : ColumnWidthMode.KeepManualWidths;
+                if (receivedFeet == null || !EqualFeet(receivedFeet, initial)
+                    || receivedColumnMode != expectedColumnMode
+                    || receivedRowMode != RowHeightMode.UseDefaultHeights
+                    || !ReferenceEquals(receivedSnapshot, snapshot))
+                {
+                    throw new InvalidOperationException(
+                        "An apply route passed incorrect widths, policies, or snapshot: " + action);
+                }
+                if (success && action == "apply")
+                {
+                    if (modal.AppliedMessage != null)
+                        throw new InvalidOperationException("Apply stored a closing message in its outcome.");
+                }
+                if (success && action != "apply")
+                {
+                    string notes = LengthUnitHelper.FitContentNotes(
+                        fit.FixedTotal, LengthUnitChoice.Millimeters,
+                        BuildHarnessHeadings(initial.Length));
+                    if (modal.AppliedMessage == null
+                        || (!string.IsNullOrEmpty(notes)
+                            && CountOccurrences(modal.AppliedMessage, notes) != 1))
+                    {
+                        throw new InvalidOperationException(
+                            "The applied message did not include fit notes exactly once.");
+                    }
+                }
+                if (refusal || resultKind == "decline")
+                {
+                    bool snapshotKept = ReferenceEquals(snapshot,
+                        GetPrivateField<LayoutSourceSnapshot>(dialog, "_sourceSnapshot"));
+                    bool diagnosticsKept = ReferenceEquals(fit.FixedTotal,
+                        GetPrivateField<FixedTotalFitResult>(dialog, "_fitContentDiagnostics"));
+                    bool targetKept = GetPrivateField<TextBox>(dialog, "_targetTotal").Text == targetBefore;
+                    bool policyKept = GetPrivateField<RadioButton>(dialog, "_policyKeep").Checked == keepBefore;
+                    bool rowPolicyKept = GetPrivateField<RadioButton>(dialog, "_rowPolicyKeep").Checked == rowKeepBefore;
+                    bool widthKept = EqualFeet(CaptureGridFeet(
+                        GetPrivateField<DataGridView>(dialog, "_grid")), initial);
+                    if (!modal.DirtyAfterAction || !snapshotKept || !diagnosticsKept
+                        || !targetKept || !policyKept || !rowPolicyKept || !widthKept)
+                    {
+                        throw new InvalidOperationException(
+                            "A declined or refused apply changed candidate state: " + action
+                            + " / " + resultKind + " dirty=" + modal.DirtyAfterAction
+                            + " dirtyBefore=" + modal.DirtyBeforeAction
+                            + " snapshot=" + snapshotKept + " diagnostics=" + diagnosticsKept
+                            + " target=" + targetKept + " policy=" + policyKept
+                            + " rowPolicy=" + rowPolicyKept + " width=" + widthKept);
+                    }
+                }
+                if (refusal)
+                {
+                    DataGridView grid = GetPrivateField<DataGridView>(dialog, "_grid");
+                    if (grid.Rows[0].Cells["width"].Style.BackColor != Color.MistyRose)
+                        throw new InvalidOperationException("A refused column was not highlighted.");
+                }
+                if (fatal && (modal.OutcomeAction != LayoutDialogAction.Cancelled
+                    || modal.ReturnCode != DialogResult.Cancel))
+                {
+                    throw new InvalidOperationException("Fatal apply did not cancel the dialog.");
+                }
+            }
+        }
+
+        private static void CheckLayoutApplyCloseAnswers()
+        {
+            foreach (string action in new[] { "close-no", "close-cancel", "x-no", "x-cancel",
+                "open-no", "open-cancel" })
+            {
+                int calls = 0;
+                using (LayoutDialog dialog = CreateLayoutDialogWithFeet(
+                    new[] { 0.4, 0.75 }, LengthUnitChoice.Millimeters,
+                    ColumnWidthMode.ApplyExcelWidths, RowHeightMode.UseDefaultHeights,
+                    delegate
+                    {
+                        calls++;
+                        return new LayoutApplyResult { Success = true, UserMessage = "harness: applied" };
+                    }))
+                {
+                    FindRadioButton(dialog, UserMessages.LayoutPolicyKeep).Checked = true;
+                    bool isCancel = action.EndsWith("cancel", StringComparison.Ordinal);
+                    int answer = isCancel ? 2 : 7;
+                    ModalActionResult modal = RunModalAction(dialog, action, answer);
+                    LayoutDialogAction expected = isCancel ? LayoutDialogAction.Cancelled
+                        : action.StartsWith("open", StringComparison.Ordinal)
+                            ? LayoutDialogAction.DiscardAndOpenSchedule
+                            : LayoutDialogAction.DiscardAndClose;
+                    if (calls != 0 || modal.MessageBoxes != 1
+                        || modal.UnsavedQuestions != 1 || modal.TimedOut
+                        || modal.StayedOpenAfterAction != isCancel
+                        || modal.OutcomeAction != expected)
+                    {
+                        throw new InvalidOperationException(
+                            "A No or Cancel answer changed the requested dialog outcome: " + action);
+                    }
+                }
+            }
+
+            int applyCalls = 0;
+            using (LayoutDialog dialog = CreateLayoutDialogWithFeet(
+                new[] { 0.4, 0.75 }, LengthUnitChoice.Millimeters,
+                ColumnWidthMode.ApplyExcelWidths, RowHeightMode.UseDefaultHeights,
+                delegate
+                {
+                    applyCalls++;
+                    return new LayoutApplyResult { Success = true, UserMessage = "harness: applied" };
+                }))
+            {
+                FindRadioButton(dialog, UserMessages.LayoutPolicyKeep).Checked = true;
+                ModalActionResult modal = RunModalAction(dialog, "apply-then-discard", 7);
+                if (modal.TimedOut || modal.MessageBoxes != 1 || applyCalls != 1
+                    || modal.OutcomeAction != LayoutDialogAction.DiscardAndClose
+                    || modal.AppliedMessage != null)
+                {
+                    throw new InvalidOperationException(
+                        "An applied message leaked into a later discard outcome.");
+                }
+            }
+        }
+
+        private static void CheckPendingGridEditsAndReentrancy()
+        {
+            double expectedTypedFeet = LengthUnitHelper.ToFeet(
+                150.0, LengthUnitChoice.Millimeters);
+            int yesCalls = 0;
+            double[] yesFeet = null;
+            using (LayoutDialog dialog = CreateLayoutDialogWithFeet(
+                new[] { 0.4, 0.75 }, LengthUnitChoice.Millimeters,
+                ColumnWidthMode.ApplyExcelWidths, RowHeightMode.UseDefaultHeights,
+                delegate (double[] feet, ColumnWidthMode mode, RowHeightMode rowMode,
+                    LayoutSourceSnapshot snapshot)
+                {
+                    yesCalls++;
+                    yesFeet = (double[])feet.Clone();
+                    return new LayoutApplyResult { Success = true, UserMessage = "harness: applied" };
+                }))
+            {
+                ModalActionResult modal = RunModalAction(dialog, "x-edit-yes", 6);
+                if (modal.DirtyBeforeAction || modal.TimedOut
+                    || modal.StayedOpenAfterAction || yesCalls != 1
+                    || modal.MessageBoxes != 1 || modal.UnsavedQuestions != 1
+                    || modal.OutcomeAction != LayoutDialogAction.ApplyAndClose
+                    || yesFeet == null
+                    || Math.Abs(yesFeet[0] - expectedTypedFeet) > LayoutOps.Tolerance)
+                {
+                    throw new InvalidOperationException(
+                        "X with Yes did not commit and apply the width still being edited.");
+                }
+            }
+
+            int cancelCalls = 0;
+            double[] cancelFeet = null;
+            using (LayoutDialog dialog = CreateLayoutDialogWithFeet(
+                new[] { 0.4, 0.75 }, LengthUnitChoice.Millimeters,
+                ColumnWidthMode.ApplyExcelWidths, RowHeightMode.UseDefaultHeights,
+                delegate (double[] feet, ColumnWidthMode mode, RowHeightMode rowMode,
+                    LayoutSourceSnapshot snapshot)
+                {
+                    cancelCalls++;
+                    cancelFeet = (double[])feet.Clone();
+                    return new LayoutApplyResult { Success = true, UserMessage = "harness: applied" };
+                }))
+            {
+                FindRadioButton(dialog, UserMessages.LayoutPolicyKeep).Checked = true;
+                ModalActionResult modal = RunModalAction(dialog, "x-edit-cancel", 2);
+                if (modal.TimedOut || !modal.StayedOpenAfterAction || cancelCalls != 0
+                    || modal.MessageBoxes != 1 || modal.UnsavedQuestions != 1
+                    || !modal.DirtyAfterAction || cancelFeet != null
+                    || Math.Abs(GetRowFeet(GetPrivateField<DataGridView>(dialog, "_grid")
+                        .Rows[0].Tag) - expectedTypedFeet) > LayoutOps.Tolerance)
+                {
+                    throw new InvalidOperationException(
+                        "X with Cancel lost the width that was being edited.");
+                }
+            }
+
+            int buttonCalls = 0;
+            double[] buttonFeet = null;
+            bool buttonCallbackSawDisabledContent = false;
+            LayoutDialog buttonDialog = null;
+            using (buttonDialog = CreateLayoutDialogWithFeet(
+                new[] { 0.4, 0.75 }, LengthUnitChoice.Millimeters,
+                ColumnWidthMode.ApplyExcelWidths, RowHeightMode.UseDefaultHeights,
+                delegate (double[] feet, ColumnWidthMode mode, RowHeightMode rowMode,
+                    LayoutSourceSnapshot snapshot)
+                {
+                    buttonCalls++;
+                    buttonFeet = (double[])feet.Clone();
+                    buttonCallbackSawDisabledContent = !GetPrivateField<TableLayoutPanel>(
+                        buttonDialog, "_root").Enabled
+                        && !GetPrivateField<DataGridView>(buttonDialog, "_grid").Enabled
+                        && !GetPrivateField<RadioButton>(buttonDialog, "_policyKeep").Enabled
+                        && !GetPrivateField<RadioButton>(buttonDialog, "_policyRecalculate").Enabled
+                        && !GetPrivateField<RadioButton>(buttonDialog, "_rowPolicyDefault").Enabled
+                        && !GetPrivateField<RadioButton>(buttonDialog, "_rowPolicyKeep").Enabled
+                        && !FindButtonByText(buttonDialog, UserMessages.LayoutFitContent).Enabled
+                        && !FindButtonByText(buttonDialog, UserMessages.LayoutDistributeEvenly).Enabled
+                        && !FindButtonByText(buttonDialog, UserMessages.LayoutRestoreExcel).Enabled
+                        && !FindButtonByText(buttonDialog, UserMessages.LayoutFitToTotal).Enabled;
+                    return new LayoutApplyResult { Success = true, UserMessage = "harness: applied" };
+                }))
+            {
+                ModalActionResult modal = RunModalAction(buttonDialog, "button-click");
+                if (modal.TimedOut || modal.StayedOpenAfterAction || buttonCalls != 1
+                    || modal.ReturnCode != DialogResult.OK
+                    || modal.OutcomeAction != LayoutDialogAction.ApplyAndClose
+                    || !buttonCallbackSawDisabledContent || buttonFeet == null
+                    || Math.Abs(buttonFeet[0] - expectedTypedFeet) > LayoutOps.Tolerance)
+                {
+                    throw new InvalidOperationException(
+                        "A focused Apply & Close click did not apply its edited width with content disabled.");
+                }
+            }
+
+            int focusApplyCalls = 0;
+            bool focusCallbackSawDisabledContent = false;
+            LayoutDialog focusApplyDialog = null;
+            using (focusApplyDialog = CreateLayoutDialogWithFeet(
+                new[] { 0.4, 0.75 }, LengthUnitChoice.Millimeters,
+                ColumnWidthMode.ApplyExcelWidths, RowHeightMode.UseDefaultHeights,
+                delegate
+                {
+                    focusApplyCalls++;
+                    focusCallbackSawDisabledContent = !GetPrivateField<TableLayoutPanel>(
+                        focusApplyDialog, "_root").Enabled
+                        && !GetPrivateField<DataGridView>(focusApplyDialog, "_grid").Enabled
+                        && !GetPrivateField<RadioButton>(focusApplyDialog, "_policyKeep").Enabled
+                        && !GetPrivateField<RadioButton>(focusApplyDialog, "_policyRecalculate").Enabled
+                        && !GetPrivateField<RadioButton>(focusApplyDialog, "_rowPolicyDefault").Enabled
+                        && !GetPrivateField<RadioButton>(focusApplyDialog, "_rowPolicyKeep").Enabled
+                        && !FindButtonByText(focusApplyDialog, UserMessages.LayoutFitContent).Enabled
+                        && !FindButtonByText(focusApplyDialog, UserMessages.LayoutDistributeEvenly).Enabled
+                        && !FindButtonByText(focusApplyDialog, UserMessages.LayoutRestoreExcel).Enabled
+                        && !FindButtonByText(focusApplyDialog, UserMessages.LayoutFitToTotal).Enabled;
+                    return new LayoutApplyResult { Success = true, UserMessage = "harness: applied" };
+                }))
+            {
+                ModalActionResult modal = RunModalAction(focusApplyDialog, "focus-apply");
+                if (modal.TimedOut || !modal.StayedOpenAfterAction || focusApplyCalls != 1
+                    || !focusCallbackSawDisabledContent
+                    || !modal.CallbackControlsEnabledAfterReturn
+                    || !modal.CallbackFocusRestoredAfterReturn)
+                {
+                    throw new InvalidOperationException(
+                        "The apply callback did not disable and restore dialog content and focus.");
+                }
+            }
+
+            int callbackCalls = 0;
+            LayoutDialog reentrantDialog = null;
+            using (reentrantDialog = CreateLayoutDialogWithFeet(
+                new[] { 0.4, 0.75 }, LengthUnitChoice.Millimeters,
+                ColumnWidthMode.ApplyExcelWidths, RowHeightMode.UseDefaultHeights,
+                delegate
+                {
+                    callbackCalls++;
+                    MessageBox.Show("harness callback", "UiHarness",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return null;
+                }))
+            {
+                FindRadioButton(reentrantDialog, UserMessages.LayoutPolicyKeep).Checked = true;
+                ModalActionResult modal = RunModalAction(
+                    reentrantDialog, "callback-reentrant", 1, 2);
+                if (modal.TimedOut || !modal.StayedOpenAfterAction || callbackCalls != 1
+                    || modal.MessageBoxes != 2 || modal.UnsavedQuestions != 1
+                    || !modal.ReentrantApplyWasInProgress
+                    || !modal.ReentrantXWasCancelledWhileApplying
+                    || modal.OutcomeAction != LayoutDialogAction.Cancelled)
+                {
+                    throw new InvalidOperationException(
+                        "Reentrant Apply, Close, Open or X escaped the apply guard.");
+                }
+            }
+        }
+
+        private static void CheckTableWidthTracking()
+        {
+            foreach (LengthUnitChoice unit in new[]
+                { LengthUnitChoice.Millimeters, LengthUnitChoice.Inches })
+            {
+                using (LayoutDialog outOfRange = CreateLayoutDialogWithFeet(
+                    new[] { LayoutMetrics.MaxColumnFeet + 0.5 }, unit,
+                    ColumnWidthMode.ApplyExcelWidths, RowHeightMode.UseDefaultHeights,
+                    delegate
+                    {
+                        return new LayoutApplyResult
+                        {
+                            Success = true,
+                            UserMessage = "harness: applied"
+                        };
+                    }))
+                {
+                    InvokePrivate(outOfRange, "OnFitContent", outOfRange, EventArgs.Empty);
+                    CheckTargetMatchesTotal(outOfRange, unit, "out-of-range Fit Content");
+                    if (Math.Abs(SumPrivateFeet(outOfRange)
+                        - (LayoutMetrics.MaxColumnFeet + 0.5)) < LayoutOps.Tolerance)
+                    {
+                        throw new InvalidOperationException(
+                            "Out-of-range Fit Content did not change its total.");
+                    }
+                }
+
+                double[] start = { 0.4, 0.75 };
+                int applyCalls = 0;
+                double[] restoredFeet = { 0.6, 0.8 };
+                using (LayoutDialog dialog = new LayoutDialog(
+                    "Sample Workbook - Data", start, ColumnWidthMode.ApplyExcelWidths,
+                    RowHeightMode.UseDefaultHeights, unit, BuildHarnessHeadings(2),
+                    delegate (double[] feet) { return ComputeHarnessFit(feet); },
+                    delegate
+                    {
+                        return new ExcelWidthResult { Success = true, Feet = restoredFeet };
+                    },
+                    delegate
+                    {
+                        applyCalls++;
+                        return new LayoutApplyResult { Success = true, UserMessage = "harness: applied" };
+                    }))
+                {
+                    TextBox target = GetPrivateField<TextBox>(dialog, "_targetTotal");
+                    DataGridView grid = GetPrivateField<DataGridView>(dialog, "_grid");
+                    CheckTargetMatchesTotal(dialog, unit, "initial");
+
+                    grid.Rows[0].Cells["width"].Value = unit == LengthUnitChoice.Millimeters
+                        ? "150"
+                        : "6";
+                    InvokeCellEndEdit(dialog, grid, 0);
+                    CheckTargetMatchesTotal(dialog, unit, "accepted column edit");
+
+                    InvokePrivate(dialog, "OnDistributeEvenly", dialog, EventArgs.Empty);
+                    CheckTargetMatchesTotal(dialog, unit, "Distribute Evenly");
+                    InvokePrivate(dialog, "OnRestoreExcel", dialog, EventArgs.Empty);
+                    CheckTargetMatchesTotal(dialog, unit, "Restore Excel Widths");
+                    if (!EqualFeet(CaptureGridFeet(grid), restoredFeet))
+                        throw new InvalidOperationException("Restore Excel Widths missed its exact widths.");
+                    double[] beforeUntypedFit =
+                    {
+                        GetRowFeet(grid.Rows[0].Tag), GetRowFeet(grid.Rows[1].Tag)
+                    };
+                    InvokePrivate(dialog, "OnFitToTotal", dialog, EventArgs.Empty);
+                    for (int i = 0; i < beforeUntypedFit.Length; i++)
+                    {
+                        if (Math.Abs(GetRowFeet(grid.Rows[i].Tag) - beforeUntypedFit[i])
+                            > LayoutOps.Tolerance)
+                        {
+                            throw new InvalidOperationException(
+                                "Untyped Fit to Total changed a column width.");
+                        }
+                    }
+
+                    target.Text = unit == LengthUnitChoice.Millimeters ? "500" : "20";
+                    string typed = target.Text;
+                    SetPrivateField(dialog, "_dirty", true);
+                    grid.Rows[0].Cells["width"].Value = unit == LengthUnitChoice.Millimeters
+                        ? "100" : "5";
+                    InvokeCellEndEdit(dialog, grid, 0);
+                    if (target.Text != typed)
+                        throw new InvalidOperationException("A column edit replaced the typed target.");
+                    InvokePrivate(dialog, "OnFitContent", dialog, EventArgs.Empty);
+                    if (target.Text != typed)
+                        throw new InvalidOperationException("Fit Content replaced the typed target.");
+                    InvokePrivate(dialog, "OnDistributeEvenly", dialog, EventArgs.Empty);
+                    if (target.Text != typed)
+                        throw new InvalidOperationException("Distribute Evenly replaced the typed target.");
+                    InvokePrivate(dialog, "OnRestoreExcel", dialog, EventArgs.Empty);
+                    if (target.Text != typed)
+                        throw new InvalidOperationException("Restore Excel Widths replaced the typed target.");
+                    InvokePrivate(dialog, "OnFitToTotal", dialog, EventArgs.Empty);
+                    double desiredFeet = LengthUnitHelper.ToFeet(
+                        unit == LengthUnitChoice.Millimeters ? 500.0 : 20.0, unit);
+                    if (Math.Abs(SumPrivateFeet(dialog) - desiredFeet) > LayoutOps.Tolerance)
+                        throw new InvalidOperationException("Typed Fit to Total missed its target.");
+                    if (target.Text != typed)
+                        throw new InvalidOperationException("Fit to Total replaced the typed target.");
+
+                    SetPrivateField(dialog, "_dirty", false);
+                    InvokePrivate(dialog, "OnApplyNow", dialog, EventArgs.Empty);
+                    if (target.Text != typed || applyCalls != 1)
+                        throw new InvalidOperationException("Apply changed the typed target.");
+
+                    target.Text = "99999";
+                    InvokePrivate(dialog, "OnFitToTotal", dialog, EventArgs.Empty);
+                    if (target.Text != "99999"
+                        || Math.Abs(SumPrivateFeet(dialog) - 2.0 * LayoutMetrics.MaxColumnFeet)
+                            > LayoutOps.Tolerance)
+                    {
+                        throw new InvalidOperationException(
+                            "An unreachable typed target did not stay visible at the nearest total.");
+                    }
+
+                    target.Text = "abc";
+                    double[] beforeInvalid =
+                    {
+                        GetRowFeet(grid.Rows[0].Tag), GetRowFeet(grid.Rows[1].Tag)
+                    };
+                    InvokePrivate(dialog, "OnFitToTotal", dialog, EventArgs.Empty);
+                    if (target.Text != "abc"
+                        || GetPrivateField<Label>(dialog, "_status").Text
+                            != UserMessages.LayoutInvalidTarget2
+                        || Math.Abs(GetRowFeet(grid.Rows[0].Tag) - beforeInvalid[0])
+                            > LayoutOps.Tolerance
+                        || Math.Abs(GetRowFeet(grid.Rows[1].Tag) - beforeInvalid[1])
+                            > LayoutOps.Tolerance)
+                    {
+                        throw new InvalidOperationException(
+                            "Invalid typed text changed a width or missed the target message.");
+                    }
+                }
+
+                double[] unrounded = { 0.401234, 0.752345 };
+                using (LayoutDialog clearAndEdit = CreateLayoutDialogWithFeet(
+                    unrounded, unit, ColumnWidthMode.ApplyExcelWidths,
+                    RowHeightMode.UseDefaultHeights,
+                    delegate (double[] feet, ColumnWidthMode columnMode,
+                        RowHeightMode rowMode, LayoutSourceSnapshot snapshot)
+                    {
+                        return new LayoutApplyResult
+                        {
+                            Success = true,
+                            UserMessage = "harness: applied"
+                        };
+                    }))
+                {
+                    ModalActionResult modal = RunModalAction(clearAndEdit, "clear-then-edit");
+                    double editedFirst = LengthUnitHelper.ToFeet(
+                        unit == LengthUnitChoice.Millimeters ? 151.3 : 6.13, unit);
+                    double[] exactWidths = { editedFirst, unrounded[1] };
+                    if (modal.TimedOut || !modal.StayedOpenAfterAction
+                        || !EqualFeet(CaptureGridFeet(
+                            GetPrivateField<DataGridView>(clearAndEdit, "_grid")), exactWidths))
+                    {
+                        throw new InvalidOperationException(
+                            "Clear, leave, a column edit and untyped Fit to Total changed exact widths.");
+                    }
+                    CheckTargetMatchesTotal(clearAndEdit, unit, "clear then leave then edit");
+                }
+
+                CheckUnchangedFitToTotalPreservesRestoreState(unit);
+
+                LayoutSourceSnapshot invalidCellSnapshot = new LayoutSourceSnapshot
+                {
+                    ResolvedPath = "harness-invalid-cell-snapshot"
+                };
+                int invalidCellApplyCalls = 0;
+                LayoutSourceSnapshot invalidCellAppliedSnapshot = null;
+                using (LayoutDialog invalidCellDialog = CreateLayoutDialogWithFeet(
+                    new[] { 0.4, 0.75 }, unit,
+                    ColumnWidthMode.ApplyExcelWidths, RowHeightMode.UseDefaultHeights,
+                    delegate (double[] feet, ColumnWidthMode columnMode,
+                        RowHeightMode rowMode, LayoutSourceSnapshot snapshot)
+                    {
+                        invalidCellApplyCalls++;
+                        invalidCellAppliedSnapshot = snapshot;
+                        return new LayoutApplyResult
+                        {
+                            Success = true,
+                            UserMessage = "harness: applied"
+                        };
+                    }))
+                {
+                    SetPrivateField(invalidCellDialog, "_sourceSnapshot", invalidCellSnapshot);
+                    DataGridView invalidGrid = GetPrivateField<DataGridView>(
+                        invalidCellDialog, "_grid");
+                    double[] lastValidFeet = CaptureGridFeet(invalidGrid);
+                    invalidGrid.Rows[0].Cells["width"].Value = "abc";
+                    InvokeCellEndEdit(invalidCellDialog, invalidGrid, 0);
+                    if (invalidGrid.Rows[0].Cells["width"].ErrorText.Length == 0)
+                        throw new InvalidOperationException("Invalid cell text was not marked.");
+
+                    InvokePrivate(invalidCellDialog, "OnFitToTotal",
+                        invalidCellDialog, EventArgs.Empty);
+                    if (!EqualFeet(CaptureGridFeet(invalidGrid), lastValidFeet)
+                        || Convert.ToString(invalidGrid.Rows[0].Cells["width"].Value)
+                            != InvokeFormatDisplay(invalidCellDialog, lastValidFeet[0])
+                        || invalidGrid.Rows[0].Cells["width"].ErrorText.Length != 0
+                        || invalidGrid.Rows[0].Cells["width"].Style.BackColor != SystemColors.Window
+                        || !GetPrivateField<Label>(invalidCellDialog, "_status").Text.StartsWith(
+                            UserMessages.LayoutTotalPrefix, StringComparison.Ordinal)
+                        || !ReferenceEquals(invalidCellSnapshot,
+                            GetPrivateField<LayoutSourceSnapshot>(invalidCellDialog, "_sourceSnapshot"))
+                        || GetPrivateField<bool>(invalidCellDialog, "_dirty"))
+                    {
+                        throw new InvalidOperationException(
+                            "Untyped Fit to Total did not clear invalid cell text while retaining state.");
+                    }
+
+                    InvokePrivate(invalidCellDialog, "OnApplyNow",
+                        invalidCellDialog, EventArgs.Empty);
+                    if (invalidCellApplyCalls != 1
+                        || !ReferenceEquals(invalidCellSnapshot, invalidCellAppliedSnapshot))
+                    {
+                        throw new InvalidOperationException(
+                            "Apply after clearing invalid cell text did not retain its snapshot.");
+                    }
+                }
+
+                using (LayoutDialog focusDialog = CreateLayoutDialog(
+                    2, unit, ColumnWidthMode.ApplyExcelWidths,
+                    RowHeightMode.UseDefaultHeights))
+                {
+                    ModalActionResult focus = RunModalAction(focusDialog, "focus-clear-leave");
+                    if (focus.TimedOut || !focus.StayedOpenAfterAction)
+                        throw new InvalidOperationException(
+                            "The clear-then-leave focus check did not finish in the shown dialog.");
+                    CheckTargetMatchesTotal(focusDialog, unit, "real focus clear and leave");
+                }
+            }
+        }
+
+        private static void CheckUnchangedFitToTotalPreservesRestoreState(
+            LengthUnitChoice unit)
+        {
+            double[] restored = { 0.6, 0.8 };
+            LayoutSourceSnapshot supplied = new LayoutSourceSnapshot
+            {
+                ResolvedPath = "harness-restore-snapshot"
+            };
+            int applyCalls = 0;
+            LayoutSourceSnapshot appliedSnapshot = null;
+            using (LayoutDialog dialog = new LayoutDialog(
+                "Sample Workbook - Data", new[] { 0.4, 0.75 },
+                ColumnWidthMode.ApplyExcelWidths, RowHeightMode.UseDefaultHeights,
+                unit, BuildHarnessHeadings(2),
+                delegate (double[] feet) { return ComputeHarnessFit(feet); },
+                delegate
+                {
+                    return new ExcelWidthResult
+                    {
+                        Success = true,
+                        Feet = restored,
+                        SourceSnapshot = supplied
+                    };
+                },
+                delegate (double[] feet, ColumnWidthMode columnMode,
+                    RowHeightMode rowMode, LayoutSourceSnapshot snapshot)
+                {
+                    applyCalls++;
+                    appliedSnapshot = snapshot;
+                    return new LayoutApplyResult
+                    {
+                        Success = true,
+                        UserMessage = "harness: applied"
+                    };
+                }))
+            {
+                FindRadioButton(dialog, UserMessages.LayoutPolicyKeep).Checked = true;
+                FindRadioButton(dialog, UserMessages.RowModeKeepManual).Checked = true;
+                InvokePrivate(dialog, "OnRestoreExcel", dialog, EventArgs.Empty);
+                if (!ReferenceEquals(supplied,
+                        GetPrivateField<LayoutSourceSnapshot>(dialog, "_sourceSnapshot"))
+                    || !EqualFeet(CaptureGridFeet(
+                        GetPrivateField<DataGridView>(dialog, "_grid")), restored))
+                {
+                    throw new InvalidOperationException(
+                        "Restore Excel Widths did not preserve its exact widths and snapshot.");
+                }
+
+                FixedTotalFitResult feedback = ComputeHarnessFit(restored).FixedTotal;
+                Label comfort = GetPrivateField<Label>(dialog, "_comfortableWidth");
+                comfort.Text = "harness feedback retained";
+                SetPrivateField(dialog, "_fitContentDiagnostics", feedback);
+                RadioButton keep = FindRadioButton(dialog, UserMessages.LayoutPolicyKeep);
+                RadioButton rowKeep = FindRadioButton(dialog, UserMessages.RowModeKeepManual);
+                bool keepBefore = keep.Checked;
+                bool rowKeepBefore = rowKeep.Checked;
+                bool dirtyBefore = GetPrivateField<bool>(dialog, "_dirty");
+                double[] feetBefore = CaptureGridFeet(
+                    GetPrivateField<DataGridView>(dialog, "_grid"));
+
+                InvokePrivate(dialog, "OnFitToTotal", dialog, EventArgs.Empty);
+                if (!ReferenceEquals(supplied,
+                        GetPrivateField<LayoutSourceSnapshot>(dialog, "_sourceSnapshot"))
+                    || !ReferenceEquals(feedback,
+                        GetPrivateField<FixedTotalFitResult>(dialog, "_fitContentDiagnostics"))
+                    || comfort.Text != "harness feedback retained"
+                    || keep.Checked != keepBefore || rowKeep.Checked != rowKeepBefore
+                    || GetPrivateField<bool>(dialog, "_dirty") != dirtyBefore
+                    || !EqualFeet(feetBefore, CaptureGridFeet(
+                        GetPrivateField<DataGridView>(dialog, "_grid"))))
+                {
+                    throw new InvalidOperationException(
+                        "Untyped Fit to Total changed state after Restore Excel Widths.");
+                }
+
+                InvokePrivate(dialog, "OnApplyNow", dialog, EventArgs.Empty);
+                if (applyCalls != 1 || !ReferenceEquals(supplied, appliedSnapshot))
+                {
+                    throw new InvalidOperationException(
+                        "Apply after unchanged Fit to Total did not receive the restore snapshot.");
+                }
+            }
+        }
+
+        private static void CheckTargetMatchesTotal(
+            LayoutDialog dialog, LengthUnitChoice unit, string stage)
+        {
+            double displayed;
+            string text = GetPrivateField<TextBox>(dialog, "_targetTotal").Text;
+            if (!double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out displayed))
+                throw new InvalidOperationException("Target is not numeric after " + stage + ".");
+            double expected = LengthUnitHelper.FromFeet(SumPrivateFeet(dialog), unit);
+            if (Math.Abs(displayed - expected) > Math.Pow(10.0, -LengthUnitHelper.Decimals(unit)) * 0.51)
+                throw new InvalidOperationException("Target did not follow total after " + stage + ".");
+        }
+
+        private static double SumPrivateFeet(LayoutDialog dialog)
+        {
+            double total = 0.0;
+            DataGridView grid = GetPrivateField<DataGridView>(dialog, "_grid");
+            foreach (DataGridViewRow row in grid.Rows) total += GetRowFeet(row.Tag);
+            return total;
+        }
+
         private static void CheckPolicyCombinations()
         {
             CheckPolicyCombination(
@@ -2085,9 +3551,9 @@ namespace UiHarness
                 {
                     "Sample Workbook - Data",
                     "Data",
-                    "(used range)",
+                    UserMessages.ManagerAllCells,
                     @"C:\Projects\Sample\Schedule Data.xlsx",
-                    UserMessages.ManagerStatusProtected,
+                    UserMessages.ManagerStatusFound,
                     StyleIntegrityDisplay.For(StyleIntegrityState.Healthy)
                 });
                 ListViewItem missing = new ListViewItem(new[]
@@ -2235,6 +3701,24 @@ namespace UiHarness
                     return radio;
                 }
                 RadioButton nested = FindRadioButton(child, text);
+                if (nested != null)
+                {
+                    return nested;
+                }
+            }
+            return null;
+        }
+
+        private static Button FindButtonByText(Control parent, string text)
+        {
+            foreach (Control child in parent.Controls)
+            {
+                Button button = child as Button;
+                if (button != null && button.Text == text)
+                {
+                    return button;
+                }
+                Button nested = FindButtonByText(child, text);
                 if (nested != null)
                 {
                     return nested;

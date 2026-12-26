@@ -29,7 +29,7 @@ namespace ExcelScheduleLink.Revit2024.Commands
             UIDocument uidoc = uiapp.ActiveUIDocument;
             if (uidoc == null)
             {
-                TaskDialog.Show(UserMessages.DialogTitle, UserMessages.NoActiveDocument);
+                ProductDialog.Show(UserMessages.DialogTitle, UserMessages.NoActiveDocument);
                 return Result.Cancelled;
             }
 

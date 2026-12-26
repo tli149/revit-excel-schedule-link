@@ -20,6 +20,36 @@ namespace ExcelScheduleLink.Contracts
         NetworkNotApproved
     }
 
+    /// <summary>Stable user-facing display for a stored workbook path issue.</summary>
+    public static class StoredWorkbookPathDisplay
+    {
+        public static string Format(string path, StoredWorkbookPathIssue issue)
+        {
+            string message = "The saved workbook location cannot be used. "
+                + Reason(issue) + " Link the workbook again from its correct location.";
+            return string.IsNullOrEmpty(path) ? message : message + "\n" + path;
+        }
+
+        public static string Reason(StoredWorkbookPathIssue issue)
+        {
+            switch (issue)
+            {
+                case StoredWorkbookPathIssue.DeviceNamespace:
+                    return "It is not a normal file location.";
+                case StoredWorkbookPathIssue.WrongExtension:
+                    return "Only .xlsx workbooks can be linked.";
+                case StoredWorkbookPathIssue.TooLong:
+                    return "It is too long.";
+                case StoredWorkbookPathIssue.NetworkNotApproved:
+                    return "Access to its server has not been allowed.";
+                case StoredWorkbookPathIssue.Empty:
+                    return "It is empty.";
+                default:
+                    return "It is not a valid location.";
+            }
+        }
+    }
+
     /// <summary>Per-user approval store for UNC server names.</summary>
     public interface INetworkServerApprovalStore
     {

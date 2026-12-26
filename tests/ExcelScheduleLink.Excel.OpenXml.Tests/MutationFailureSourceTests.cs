@@ -8,8 +8,8 @@ namespace ExcelScheduleLink.Excel.OpenXml.Tests
 {
     public class MutationFailureSourceTests
     {
-        // These checks are intentionally line-based and lexical: multi-line
-        // splits, block comments, and string literals are not parsed.
+        // These checks are intentionally lexical: block comments and string
+        // literals are not parsed. All but the TaskDialog check are line-based.
         private static readonly Regex StatusMemberPattern =
             new Regex(
                 @"\bModelMutationStatus\s*\??\s*\.\s*(?<member>[A-Za-z_][A-Za-z0-9_]*)",
@@ -18,6 +18,13 @@ namespace ExcelScheduleLink.Excel.OpenXml.Tests
         private static readonly Regex ExceptionToStringPattern =
             new Regex(
                 @"\b(?:ex|exception)\s*\??\s*\.\s*ToString\s*\(",
+                RegexOptions.CultureInvariant);
+
+        private static readonly Regex DirectTaskDialogPattern =
+            new Regex(
+                @"\bTaskDialog\s*\.\s*Show\b"
+                    + @"|\bnew\s+(?:\w+\s*(?:\.|::)\s*)*TaskDialog\s*[({]"
+                    + @"|\bTaskDialog\s+\w+\s*=\s*new\s*\(",
                 RegexOptions.CultureInvariant);
 
         [Fact]
@@ -78,9 +85,52 @@ namespace ExcelScheduleLink.Excel.OpenXml.Tests
         {
             string source = RepositoryTestHelper.ReadText(
                 "src", "ExcelScheduleLink.Revit2024", "Link", "UserMessages.cs");
-            const string sentence = "nothing was changed in the Revit model";
+            const string sentence = "Nothing was changed.";
 
             Assert.Equal(1, CountOccurrences(source, sentence));
+        }
+
+        [Fact]
+        public void ProductionTaskDialogsAreCreatedAndShownOnlyByProductDialog()
+        {
+            string root = Path.Combine(
+                RepositoryTestHelper.Root, "src", "ExcelScheduleLink.Revit2024");
+            // Whole files, so that a call split over lines is found too.
+            Dictionary<string, string> sources = new Dictionary<string, string>();
+            foreach (SourceLine line in ProductionLines())
+            {
+                if (IsComment(line.Text)) continue;
+                string relativePath =
+                    Path.GetRelativePath(root, line.Path).Replace('\\', '/');
+                sources.TryGetValue(relativePath, out string source);
+                sources[relativePath] = source + line.Text + "\n";
+            }
+
+            List<string> users = new List<string>();
+            foreach (KeyValuePair<string, string> source in sources)
+            {
+                if (DirectTaskDialogPattern.IsMatch(source.Value))
+                {
+                    users.Add(source.Key);
+                }
+            }
+            Assert.Equal(new[] { "Link/ProductDialog.cs" }, users);
+        }
+
+        [Theory]
+        [InlineData("TaskDialog.Show(title, text);", true)]
+        [InlineData("TaskDialog.Show\n    (title, text);", true)]
+        [InlineData("Autodesk.Revit.UI.TaskDialog\n    .Show(title, text);", true)]
+        [InlineData("new TaskDialog(title);", true)]
+        [InlineData("new\n    TaskDialog(title);", true)]
+        [InlineData("new Autodesk.Revit.UI.TaskDialog(title);", true)]
+        [InlineData("TaskDialog dialog = new(title);", true)]
+        [InlineData("ProductDialog.Show(title, text);", false)]
+        [InlineData("TaskDialog dialog = ProductDialog.Create(title);", false)]
+        [InlineData("dialog.CommonButtons = TaskDialogCommonButtons.Cancel;", false)]
+        public void DirectTaskDialogPatternFindsEveryDirectUse(string source, bool expected)
+        {
+            Assert.Equal(expected, DirectTaskDialogPattern.IsMatch(source));
         }
 
         private static IEnumerable<SourceLine> ProductionLines()

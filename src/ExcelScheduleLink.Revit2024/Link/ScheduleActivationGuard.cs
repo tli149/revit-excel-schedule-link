@@ -28,7 +28,7 @@ namespace ExcelScheduleLink.Revit2024.Link
                 case ScheduleActivationDecision.Activate:
                     return true;
                 case ScheduleActivationDecision.RefuseUnverified:
-                    TaskDialog.Show(UserMessages.DialogTitle,
+                    ProductDialog.Show(UserMessages.DialogTitle,
                         UserMessages.ActivationUnverified(schedule.Name));
                     return false;
                 case ScheduleActivationDecision.OfferWorkbookRepair:
@@ -41,9 +41,9 @@ namespace ExcelScheduleLink.Revit2024.Link
         private static bool OfferRepair(
             UIDocument uidoc, ViewSchedule schedule, StyleIntegrityResult initial)
         {
-            TaskDialog dialog = new TaskDialog(UserMessages.DialogTitle);
+            TaskDialog dialog = ProductDialog.Create(UserMessages.DialogTitle);
             dialog.MainInstruction = UserMessages.ActivationUnsafe(schedule.Name);
-            dialog.MainContent = string.Empty;
+            dialog.MainContent = UserMessages.ReloadCancelSentence;
             dialog.AllowCancellation = true;
             dialog.CommonButtons = TaskDialogCommonButtons.Cancel;
             dialog.AddCommandLink(
@@ -65,7 +65,7 @@ namespace ExcelScheduleLink.Revit2024.Link
             {
                 if (reload.IsFatalRegenerationFailure)
                 {
-                    TaskDialog.Show(UserMessages.DialogTitle, reload.Detail);
+                    ProductDialog.Show(UserMessages.DialogTitle, reload.Detail);
                 }
                 return false;
             }
@@ -73,8 +73,8 @@ namespace ExcelScheduleLink.Revit2024.Link
             {
                 if (!flow.FinalHealthy)
                 {
-                    TaskDialog.Show(UserMessages.DialogTitle,
-                        UserMessages.FallbackPostRepairFailed);
+                    ProductDialog.Show(UserMessages.DialogTitle,
+                        UserMessages.PostChangeStyleCheckNotHealthy);
                     return false;
                 }
                 TargetedReloadFlow.ShowReloadOutcome(
@@ -86,10 +86,13 @@ namespace ExcelScheduleLink.Revit2024.Link
             {
                 if (!flow.FinalHealthy)
                 {
-                    TaskDialog.Show(UserMessages.DialogTitle,
-                        UserMessages.FallbackPostRepairFailed);
+                    ProductDialog.Show(UserMessages.DialogTitle,
+                        UserMessages.PostChangeStyleCheckNotHealthy);
+                    return false;
                 }
-                return flow.FinalHealthy;
+                TargetedReloadFlow.ShowReloadOutcome(
+                    flow, UserMessages.DialogTitle);
+                return true;
             }
 
             TargetedReloadFlow.ShowReloadOutcome(

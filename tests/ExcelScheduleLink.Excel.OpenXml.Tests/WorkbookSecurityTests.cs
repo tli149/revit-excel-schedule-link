@@ -32,6 +32,34 @@ namespace ExcelScheduleLink.Excel.OpenXml.Tests
         }
 
         [Fact]
+        public void ReadSheet_DistinguishesBadRequestedRangeFromWorkbookReference()
+        {
+            string path = CreateWorkbook(
+                "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">"
+                + "<dimension ref=\"A1:A1\" /><sheetData><row r=\"1\"><c r=\"ABC\" t=\"str\">"
+                + "<v>value</v></c></row></sheetData></worksheet>");
+            try
+            {
+                ExcelReadException requestedRange = Assert.Throws<ExcelReadException>(
+                    () => _service.ReadSheetSnapshot(path, "Sheet1", "A1:bad"));
+                Assert.Equal(
+                    "\"A1:bad\" is not a valid cell range. Enter it like this: A1:F30",
+                    requestedRange.Message);
+
+                ExcelReadException workbookReference = Assert.Throws<ExcelReadException>(
+                    () => _service.ReadSheetSnapshot(path, "Sheet1", null));
+                Assert.StartsWith("The workbook may be damaged.", workbookReference.Message);
+                Assert.Contains(
+                    "Details: Cell reference \"ABC\" has an invalid format.",
+                    workbookReference.Message);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
         public void ReadSheet_RejectsAnUncompressedOversizedPartBeforeDomLoad()
         {
             string path = CreateWorkbook(CreateSimpleSheet(), AddOversizedEntry);

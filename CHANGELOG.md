@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.11.0
+
+Changed:
+
+- Messages, confirmations, labels and tooltips are rewritten. They now say what
+  happened, whether anything changed, and what you can do next. Technical causes
+  are on a separate **Details** line. The names of the ribbon and dialog buttons
+  are unchanged; some choices inside confirmations have new names.
+- Confirmations ask one question and say what happens if you cancel. When the
+  workbook has changed or cannot be identified, the reload confirmation also
+  warns that formatting set on individual cells may be lost.
+- **Link Manager** uses plainer words:
+  - The **Status** column shows one state per link, for example `Workbook found`,
+    `Confirm on reload` or `Workbook not found`.
+  - The **Integrity** column is now **Safety**, and an unsafe schedule shows
+    `Unsafe - do not open`.
+  - The **Source** column is now **Workbook**, and a link without a cell range
+    shows `(all cells)`.
+- **Reload Link** and **Reload selected** now tell you when a schedule was
+  rebuilt from the current table, and that it was not updated from Excel. The
+  same message appears when you open an unsafe schedule and choose the rebuild.
+- **Check and repair...** shows its summary once instead of twice when no unsafe
+  schedule is found.
+- After a change, the message for a style check that could not confirm the
+  schedule is healthy no longer calls an ordinary reload a repair.
+- When Revit cannot confirm that a failed change was undone, the message now
+  tells you to close the model without saving and open it again.
+- The product name no longer appears twice in the titles of Revit message
+  windows.
+
+Fixes:
+
+- **Column Widths** no longer loses the widths you entered when they cannot be
+  applied or you cancel a confirmation. **Apply & Close**, and applying while you
+  close the dialog or open the schedule view, now close the dialog only after the
+  widths were applied. A regeneration failure in Revit still closes it.
+- Closing **Column Widths** with the X button while you are still typing a width
+  now asks about that change instead of dropping it.
+- **Table width** in **Column Widths** now follows the current total until you
+  type your own number. Your number stays until you clear the box or close the
+  dialog. Before, it kept the total from when the dialog opened, so **Fit to
+  Total** could undo the change in width you had just made.
+- **Link Manager** now refreshes its list after a schedule was rebuilt because
+  you declined access to a network server.
+
 ## 0.10.1
 
 Fixes:

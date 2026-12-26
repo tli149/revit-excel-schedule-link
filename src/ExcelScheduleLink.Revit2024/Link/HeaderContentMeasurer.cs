@@ -31,7 +31,8 @@ namespace ExcelScheduleLink.Revit2024.Link
             {
                 return new FitContentMeasurementOutcome
                 {
-                    UserMessage = UserMessages.LayoutFitContentReadFailed
+                    UserMessage = UserMessages.LayoutFitContentReadFailed(
+                        read.NothingChanged)
                 };
             }
 
@@ -49,7 +50,7 @@ namespace ExcelScheduleLink.Revit2024.Link
             {
                 return new FitContentMeasurementOutcome
                 {
-                    UserMessage = UserMessages.LayoutFitContentReadFailed
+                    UserMessage = UserMessages.LayoutFitContentReadFailed(true)
                 };
             }
         }

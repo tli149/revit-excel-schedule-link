@@ -178,6 +178,7 @@ namespace ExcelScheduleLink.Revit2024.UI
                 Margin = new Padding(6, 0, 0, 0)
             };
             _reloadAll.Click += (s, e) => RunGuarded(OnReloadAll);
+            new ToolTip().SetToolTip(_reloadAll, UserMessages.ManagerReloadAllTooltip);
             _close = new Button
             {
                 Text = UserMessages.ManagerClose,
@@ -361,13 +362,13 @@ namespace ExcelScheduleLink.Revit2024.UI
             ElementId id = SelectedScheduleId();
             if (id == null)
             {
-                TaskDialog.Show(UserMessages.ManagerTitle, UserMessages.ManagerSelectFirst);
+                ProductDialog.Show(UserMessages.ManagerTitle, UserMessages.ManagerSelectFirst);
                 return;
             }
             ViewSchedule schedule = _doc.GetElement(id) as ViewSchedule;
             if (schedule == null)
             {
-                TaskDialog.Show(UserMessages.ManagerTitle, UserMessages.ManagerLinkNoLongerAvailable);
+                ProductDialog.Show(UserMessages.ManagerTitle, UserMessages.ManagerLinkNoLongerAvailable);
                 RefreshList(null);
                 return;
             }
@@ -382,24 +383,21 @@ namespace ExcelScheduleLink.Revit2024.UI
                     outcome.IsFatalRegenerationFailure ? outcome.Detail : null);
                 return;
             }
-            bool fallbackSucceeded = flow.Fallback != null
-                && flow.Fallback.Success;
-            bool postRepairFailed = flow.MutationSucceeded && !flow.FinalHealthy;
-            if (postRepairFailed)
+            bool postChangeCheckNotHealthy = flow.MutationSucceeded && !flow.FinalHealthy;
+            if (postChangeCheckNotHealthy)
             {
-                TaskDialog.Show(UserMessages.DialogTitle,
-                    UserMessages.FallbackPostRepairFailed);
+                ProductDialog.Show(UserMessages.DialogTitle,
+                    UserMessages.PostChangeStyleCheckNotHealthy);
             }
             else
             {
-                if (!fallbackSucceeded)
-                {
-                    TargetedReloadFlow.ShowReloadOutcome(
-                        flow, UserMessages.ManagerTitle);
-                }
+                TargetedReloadFlow.ShowReloadOutcome(flow, UserMessages.ManagerTitle);
             }
-            if (outcome.Kind != ReloadResultKind.Cancelled
-                && outcome.Kind != ReloadResultKind.NetworkAccessCancelled)
+            // A rebuild can follow a declined network prompt, so a change to the
+            // table refreshes the list even when the reload itself was cancelled.
+            if (flow.MutationSucceeded
+                || (outcome.Kind != ReloadResultKind.Cancelled
+                    && outcome.Kind != ReloadResultKind.NetworkAccessCancelled))
             {
                 RefreshList(id, false);
             }
@@ -420,7 +418,7 @@ namespace ExcelScheduleLink.Revit2024.UI
                 return;
             }
             RefreshList(selected, false);
-            TaskDialog.Show(UserMessages.ManagerTitle,
+            ProductDialog.Show(UserMessages.ManagerTitle,
                 UserMessages.CheckAndRepairSummary(
                     outcome.Summary, outcome.Details));
         }
@@ -441,7 +439,7 @@ namespace ExcelScheduleLink.Revit2024.UI
                 return;
             }
             RefreshList(selectedId, false);
-            TaskDialog.Show(UserMessages.ManagerTitle,
+            ProductDialog.Show(UserMessages.ManagerTitle,
                 UserMessages.ManagerReloadSummary(
                     reloadAll.Success, reloadAll.Unchanged, reloadAll.Missing,
                     reloadAll.Failed, reloadAll.Repaired,
@@ -477,7 +475,7 @@ namespace ExcelScheduleLink.Revit2024.UI
             {
                 if (!string.IsNullOrEmpty(detail))
                 {
-                    TaskDialog.Show(UserMessages.ManagerTitle, detail);
+                    ProductDialog.Show(UserMessages.ManagerTitle, detail);
                 }
             }
             catch (Exception)

@@ -8,11 +8,9 @@ using ExcelScheduleLink.Revit2024.UI;
 namespace ExcelScheduleLink.Revit2024.Commands
 {
     /// <summary>
-    /// Opens the Column Widths dialog for the linked schedule and applies what it
-    /// returns. The dialog only edits candidates; this command owns every Revit
-    /// side effect (transaction, extensible storage, ActiveView), and re-verifies
-    /// the target at the apply boundary because the model may have changed while
-    /// the modal dialog was open.
+    /// Opens the Column Widths dialog for the linked schedule. The command owns
+    /// every Revit side effect and re-verifies at the apply boundary; the dialog
+    /// never touches Revit.
     /// </summary>
     [Transaction(TransactionMode.Manual)]
     public class LayoutDialogCommand : IExternalCommand
@@ -29,7 +27,7 @@ namespace ExcelScheduleLink.Revit2024.Commands
             UIDocument uidoc = uiapp.ActiveUIDocument;
             if (uidoc == null)
             {
-                TaskDialog.Show(UserMessages.DialogTitle, UserMessages.NoActiveDocument);
+                ProductDialog.Show(UserMessages.DialogTitle, UserMessages.NoActiveDocument);
                 return Result.Cancelled;
             }
             Document doc = uidoc.Document;
@@ -37,7 +35,7 @@ namespace ExcelScheduleLink.Revit2024.Commands
             LayoutTarget target = LayoutService.ResolveTarget(uidoc);
             if (target.Kind != LayoutTargetKind.Resolved)
             {
-                TaskDialog.Show(UserMessages.DialogTitle, target.Message);
+                ProductDialog.Show(UserMessages.DialogTitle, target.Message);
                 return Result.Cancelled;
             }
 
@@ -48,13 +46,13 @@ namespace ExcelScheduleLink.Revit2024.Commands
             double[] currentFeet;
             if (!LayoutService.TryGetCurrentWidths(schedule, out currentFeet))
             {
-                TaskDialog.Show(
+                ProductDialog.Show(
                     UserMessages.DialogTitle, UserMessages.LayoutDimensionsReadFailed);
                 return Result.Cancelled;
             }
             if (currentFeet.Length == 0)
             {
-                TaskDialog.Show(UserMessages.DialogTitle, UserMessages.LayoutNoColumns);
+                ProductDialog.Show(UserMessages.DialogTitle, UserMessages.LayoutNoColumns);
                 return Result.Cancelled;
             }
 
@@ -65,10 +63,9 @@ namespace ExcelScheduleLink.Revit2024.Commands
             string[] columnHeadings = LayoutService.ReadColumnHeadings(
                 doc, schedule, columnCount);
 
-            // "Apply" inside the dialog: same re-verification and all-or-nothing
-            // transaction as the closing path, just without closing. The dialog runs
-            // inside this command's Revit API context, so the transaction is valid.
-            // FatalRegenerationBoundary.RunCommand keeps an Apply that has already committed.
+            // The modal dialog invokes this callback for every Apply action while
+            // still inside the command's Revit API context. FatalRegenerationBoundary.RunCommand
+            // keeps an Apply that has already committed.
             Func<double[], ColumnWidthMode, RowHeightMode, LayoutSourceSnapshot, LayoutApplyResult> applyNow =
                 delegate (double[] feet, ColumnWidthMode policy, RowHeightMode rowPolicy,
                     LayoutSourceSnapshot sourceSnapshot)
@@ -131,6 +128,7 @@ namespace ExcelScheduleLink.Revit2024.Commands
                 outcome = dialog.Outcome;
             }
 
+            // After a regeneration failure, the document is no longer legal to read and the command must return too.
             if (outcome == null || outcome.Action == LayoutDialogAction.Cancelled)
             {
                 return Result.Cancelled;
@@ -141,53 +139,23 @@ namespace ExcelScheduleLink.Revit2024.Commands
             bool wantsOpenView = outcome.Action == LayoutDialogAction.ApplyAndOpenSchedule
                                  || outcome.Action == LayoutDialogAction.DiscardAndOpenSchedule;
 
-            // Re-fetch by id: the dialog was modal, but never assume the model stood still.
-            ViewSchedule fresh = doc.GetElement(scheduleId) as ViewSchedule;
-
             if (wantsApply)
             {
-                string problem = ReVerify(doc, fresh, outcome.CandidateFeet);
-                if (problem != null)
-                {
-                    TaskDialog.Show(UserMessages.DialogTitle, problem);
-                    return Result.Cancelled;
-                }
-
-                if (!LayoutMutationAuthorization.Authorize(doc, fresh, outcome.SourceSnapshot))
-                {
-                    return Result.Cancelled;
-                }
-
-                LayoutApplyResult applied = LayoutService.Apply(
-                    doc, fresh, outcome.CandidateFeet, outcome.ReloadPolicy,
-                    outcome.RowReloadPolicy, null, true,
-                    columnHeadings: columnHeadings);
-                string appliedMessage = applied.UserMessage;
-                if (applied.Success)
-                {
-                    string notes = LengthUnitHelper.FitContentNotes(
-                        outcome.FitContentDiagnostics, unit, columnHeadings);
-                    if (!string.IsNullOrEmpty(notes))
-                    {
-                        appliedMessage += "\n\n" + notes;
-                    }
-                }
-                TaskDialog.Show(UserMessages.DialogTitle, appliedMessage);
-                if (!applied.Success)
-                {
-                    // Never switch views after a failed apply.
-                    return Result.Failed;
-                }
+                ProductDialog.Show(UserMessages.DialogTitle, outcome.AppliedMessage);
             }
 
-            if (wantsOpenView && fresh != null && fresh.IsValidObject)
+            if (wantsOpenView)
             {
-                if (ScheduleActivationGuard.CheckAndOfferRepair(uidoc, fresh))
+                // Re-fetch by id: the dialog was modal, but never assume the model stood still.
+                ViewSchedule fresh = doc.GetElement(scheduleId) as ViewSchedule;
+                if (fresh != null && fresh.IsValidObject
+                    && ScheduleActivationGuard.CheckAndOfferRepair(uidoc, fresh))
                 {
                     try { uidoc.ActiveView = fresh; }
                     catch (Exception ex) when (!ModelMutation.IsFatalRegeneration(ex)) { /* best effort */ }
                 }
             }
+
             return Result.Succeeded;
         }
 

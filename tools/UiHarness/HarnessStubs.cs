@@ -25,7 +25,6 @@ namespace ExcelScheduleLink.Revit2024.Link
         public ReloadResultKind Kind;
         public string Detail = string.Empty;
         public SourceIdentityState Identity;
-        public bool UserConfirmed;
         public string ScheduleName;
         public int Rows;
         public int Columns;

@@ -212,7 +212,7 @@ namespace ExcelScheduleLink.Revit2024.App
             }
 
             // Notification construction includes resolving schedule names from
-            // the document and TaskDialog.Show itself, both of which may throw
+            // the document and ProductDialog.Show itself, both of which may throw
             // during teardown. Contain the entire branch per state.
             if (state.NotificationPending)
             {
@@ -323,7 +323,7 @@ namespace ExcelScheduleLink.Revit2024.App
                     // element, or continue the repair loop for this document.
                     return;
                 }
-                TaskDialog.Show(UserMessages.DialogTitle,
+                ProductDialog.Show(UserMessages.DialogTitle,
                     UserMessages.CheckAndRepairSummary(
                         outcome.Summary, outcome.Details));
             }
@@ -341,7 +341,7 @@ namespace ExcelScheduleLink.Revit2024.App
                 state.RecordDocumentLevelFailure(ex);
                 try
                 {
-                    TaskDialog.Show(UserMessages.DialogTitle,
+                    ProductDialog.Show(UserMessages.DialogTitle,
                         UserMessages.AutomaticRepairFlowFailed(ex));
                 }
                 catch (Exception)
@@ -366,7 +366,7 @@ namespace ExcelScheduleLink.Revit2024.App
                     state.GetResultSummary();
 
                 // Build the complete dialog before consuming the once-per-
-                // document token. Both name resolution and TaskDialog.Show can
+                // document token. Both name resolution and ProductDialog.Show can
                 // throw while a document is being torn down.
                 string dialogContent;
                 if (state.ReadOnlyAtOpen)
@@ -405,7 +405,7 @@ namespace ExcelScheduleLink.Revit2024.App
                     summary.HasAffected,
                     state.Document.IsReadOnly))
                 {
-                    TaskDialog dialog = new TaskDialog(UserMessages.DialogTitle);
+                    TaskDialog dialog = ProductDialog.Create(UserMessages.DialogTitle);
                     dialog.MainInstruction = UserMessages.AutomaticUnsafeStylesInstruction;
                     dialog.MainContent = BuildUnsafeStylesContent(
                         state, summary, true);
@@ -414,17 +414,17 @@ namespace ExcelScheduleLink.Revit2024.App
                     dialog.AddCommandLink(
                         TaskDialogCommandLinkId.CommandLink1,
                         UserMessages.AutomaticReviewRepairsNow,
-                        UserMessages.AutomaticReviewRepairsNowHint);
+                        UserMessages.RepairReviewHint);
                     dialog.AddCommandLink(
                         TaskDialogCommandLinkId.CommandLink2,
                         UserMessages.AutomaticNotNow,
-                        string.Empty);
+                        UserMessages.AutomaticNotNowHint);
                     dialog.DefaultButton = TaskDialogResult.CommandLink2;
                     dialogResult = dialog.Show();
                 }
                 else
                 {
-                    dialogResult = TaskDialog.Show(UserMessages.DialogTitle, dialogContent);
+                    dialogResult = ProductDialog.Show(UserMessages.DialogTitle, dialogContent);
                 }
 
                 // Consume the once-per-document notification only after the

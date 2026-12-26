@@ -256,7 +256,7 @@ namespace ExcelScheduleLink.Revit2024.Link
             {
                 return FitContentResult.Failed(
                     read == null || string.IsNullOrEmpty(read.UserMessage)
-                        ? UserMessages.LayoutFitContentReadFailed
+                        ? UserMessages.LayoutFitContentReadFailed(true)
                         : read.UserMessage);
             }
 
@@ -457,12 +457,12 @@ namespace ExcelScheduleLink.Revit2024.Link
             }
 
             string scheduleName = schedule.Name;
-            string failedAt = null;
+            string failureHeader = null;
             int? rowsMayHideText = 0;
             RowHeightMode effectiveRowMode = RowHeightMode.UseDefaultHeights;
             ModelMutationResult<bool> mutation = ModelMutation.Run<bool>(
                 doc,
-                "Excel Schedule Link - Set Column Widths",
+                UserMessages.UndoSetColumnWidths,
                 delegate (ModelMutationContext context)
                 {
                     ModelMutationLinkLoadResult loaded =
@@ -472,7 +472,7 @@ namespace ExcelScheduleLink.Revit2024.Link
                         if (loaded.Status == ModelMutationLinkLoadStatus.LegacyMigrationRefused
                             || loaded.Status == ModelMutationLinkLoadStatus.LegacyMigrationFailed)
                         {
-                            context.Abort(UserMessages.LayoutLegacyMigrationRequired);
+                            context.Abort(UserMessages.LegacyLinkUpgradeFailed);
                             return false;
                         }
                         throw new InvalidOperationException(
@@ -495,10 +495,11 @@ namespace ExcelScheduleLink.Revit2024.Link
                     // (3)(4) All widths in one transaction; no per-column catch.
                     for (int column = 0; column < headerColumns; column++)
                     {
-                        failedAt = UserMessages.LayoutColumnLabel(column + 1);
+                        failureHeader = UserMessages.LayoutColumnWidthFailed(
+                            UserMessages.LayoutColumnKey(column));
                         currentHeader.SetColumnWidth(c0 + column, feet[column]);
                     }
-                    failedAt = null;
+                    failureHeader = null;
 
                     double headerTotal;
                     if (DebugBodyWidthSyncFailureInjector.ConsumeNextBodyWidthSyncFailure())
@@ -538,9 +539,9 @@ namespace ExcelScheduleLink.Revit2024.Link
                     {
                         info.RowHeightMode = rowModeToSave.Value;
                     }
-                    failedAt = UserMessages.LayoutSettingsLabel;
+                    failureHeader = UserMessages.LayoutSettingsSaveFailed;
                     ExcelLinkSchema.SaveV2(schedule, info);
-                    failedAt = null;
+                    failureHeader = null;
                     return true;
                 },
                 new ModelMutationOptions
@@ -551,8 +552,7 @@ namespace ExcelScheduleLink.Revit2024.Link
 
             if (mutation.Status == ModelMutationStatus.Committed)
             {
-                string userMessage = UserMessages.LayoutApplied(
-                    scheduleName, headerColumns);
+                string userMessage = UserMessages.LayoutApplied(scheduleName);
                 userMessage = UserMessages.AppendLayoutRowPolicyNote(
                     userMessage, effectiveRowMode);
                 // LayoutApplied already names the schedule.
@@ -566,7 +566,7 @@ namespace ExcelScheduleLink.Revit2024.Link
                 };
             }
             ModelMutationFailure failure = ModelMutationFailure.Describe(
-                mutation, ModelMutationOperation.Layout, null, failedAt);
+                mutation, ModelMutationOperation.Layout, null, failureHeader);
             return failure.FatalRegeneration
                 ? LayoutApplyResult.RegenerationFailed()
                 : LayoutApplyResult.Failed(failure.Message, null);

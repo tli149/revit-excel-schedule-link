@@ -544,15 +544,63 @@ namespace ExcelScheduleLink.Excel.OpenXml.Tests
             };
 
             Assert.Equal(
-                "Schedule style check finished.\n\n"
+                "Check finished.\n\n"
                 + "Safe: 2\n"
                 + "Unsafe: 1\n"
                 + "Not checked: 3\n"
                 + "Repaired from workbook: 1\n"
                 + "Rebuilt from current table: 0\n"
                 + "Repair failed: 2\n"
-                + "Repair declined: 1",
+                + "Skipped: 1",
                 summary.Format());
+        }
+
+        [Fact]
+        public void AT89_BulkSummary_StateLinesContainOnlyScanStates()
+        {
+            StyleIntegrityBulkSummary summary = new StyleIntegrityBulkSummary
+            {
+                Safe = 2,
+                Unsafe = 1,
+                NotChecked = 3,
+                RepairedFromWorkbook = 4,
+                RebuiltFromCurrentTable = 5,
+                RepairFailed = 6,
+                RepairDeclined = 7
+            };
+
+            Assert.Equal(
+                "Safe: 2\n"
+                + "Unsafe: 1\n"
+                + "Not checked: 3",
+                summary.FormatStateLines());
+        }
+
+        [Fact]
+        public void AT89_CheckAndRepairSummary_OmitsZeroRepairCounters()
+        {
+            StyleIntegrityBulkSummary summary = new StyleIntegrityBulkSummary
+            {
+                Safe = 2,
+                Unsafe = 0,
+                NotChecked = 1
+            };
+
+            Assert.False(summary.HasRepairCounters);
+        }
+
+        [Fact]
+        public void AT89_CheckAndRepairSummary_KeepsRepairCountersWhenAnyAreNonZero()
+        {
+            StyleIntegrityBulkSummary summary = new StyleIntegrityBulkSummary
+            {
+                Safe = 2,
+                Unsafe = 0,
+                NotChecked = 1,
+                RepairFailed = 1
+            };
+
+            Assert.True(summary.HasRepairCounters);
         }
 
         private static StyleIntegrityResult Result(StyleIntegrityState state)

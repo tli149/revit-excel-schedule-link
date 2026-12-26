@@ -44,7 +44,7 @@ namespace ExcelScheduleLink.Excel.OpenXml
                         Messages.OpenXmlCharacterLimitExceeded(
                             "workbook XML part", WorkbookReadLimits.MaxCharactersInPart), ex);
                 }
-                throw new ExcelReadException(Messages.SheetNamesFailed(xlsxPath), ex);
+                throw new ExcelReadException(Messages.WorkbookOpenFailed(xlsxPath), ex);
             }
         }
 
@@ -85,7 +85,7 @@ namespace ExcelScheduleLink.Excel.OpenXml
                             "XML part in the selected workbook",
                             WorkbookReadLimits.MaxCharactersInPart), ex);
                 }
-                throw new ExcelReadException(Messages.ReadSheetFailed(xlsxPath, sheetName), ex);
+                throw new ExcelReadException(Messages.WorkbookOpenFailed(xlsxPath), ex);
             }
         }
 

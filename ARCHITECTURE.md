@@ -2,7 +2,7 @@
 
 ## 1. Current baseline
 
-The v0.10.1 source baseline is a Revit 2024 add-in. The add-in targets .NET
+The v0.11.0 source baseline is a Revit 2024 add-in. The add-in targets .NET
 Framework 4.8; the reusable Contracts, Excel reader, and Layout libraries target
 .NET Standard 2.0; the unit-test project targets .NET 8. The add-in reads an
 `.xlsx` worksheet, renders the displayed cell text into a Revit `ViewSchedule`,
@@ -214,19 +214,21 @@ Layout when that total is supported. Distribute Evenly uses the dialog's current
 candidates or, from Quick Layout, the live widths, clamped to the column bounds;
 Restore Excel Widths reads the linked worksheet and can change the total. The
 dialog displays headings as a letter plus a short heading, reports
-protected-value and merged-cell shortages, and shows an estimated comfortable
+protected-value and merged-cell shortages, and shows a suggested table
 width; Fit to Total is the explicit widening action. Changed typed widths are
 shown in project units and use the 30.5–609.6 mm / 1.20–24.00 in display range.
 An unchanged native width can remain outside that range.
-The Column Widths dialog edits candidate widths and can invoke a command-owned
-Apply callback while remaining open. `LayoutDialogCommand` re-verifies and
-authorizes each Apply. Fit-to-text sets header-row heights during Apply and can
-shorten or enlarge them; Keep disables fitting and leaves heights alone during
-Apply. Reload captures and restores saved heights where possible and reports
-rows Revit did not keep. A fitting limitation is a successful action with a
-warning, not an automatic rollback. After a successful Apply, Cancel or Discard
-drops only unapplied edits and preserves the committed changes. Quick-layout
-commands use the same service.
+The Column Widths dialog has one apply path, through a callback the command supplies. The callback
+re-verifies, authorizes and then runs the single transaction while the dialog is open. Apply shows
+its result in the dialog. Apply & Close, and answering Yes when closing or opening the schedule
+view, close the dialog only after a successful apply; a declined confirmation or a refused apply
+keeps the dialog and its candidates. A fatal regeneration failure always closes it. After a
+closing apply the command shows the applied message, then opens the schedule view if requested.
+Fit-to-text sets header-row heights during Apply and can shorten or enlarge them; Keep disables
+fitting and leaves heights alone during Apply. Reload captures and restores saved heights where
+possible and reports rows Revit did not keep. A fitting limitation is a successful action with a
+warning, not an automatic rollback. After a successful Apply, Cancel or Discard drops only
+unapplied edits and preserves the committed changes. Quick-layout commands use the same service.
 
 ## 8. Persistence contract
 

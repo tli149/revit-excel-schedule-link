@@ -1,6 +1,6 @@
 # Excel Schedule Link — User Guide
 
-> **Pilot release (0.10.1), Revit 2024 only.** Try it on a copy of a project
+> **Pilot release (0.11.0), Revit 2024 only.** Try it on a copy of a project
 > first, keep backups, and check the result before you save or sync. See
 > [Before you start](#before-you-start).
 
@@ -44,7 +44,7 @@ On the **Excel Schedule Link** ribbon tab, click **Link Excel**, then choose an
 | Field | What it does |
 |---|---|
 | **Worksheet** | Choose which sheet of the workbook to show. |
-| **Cell range** (optional) | For example `A1:F30` to show only that block. Leave it empty to use the whole used range. |
+| **Cell range** (optional) | For example `A1:F30` to show only that block. Leave it empty to link the whole worksheet. |
 
 The add-in calculates the initial widths from Excel and the displayed text with
 a fixed 1.5 factor. The Link dialog has no scale field. New links keep their
@@ -93,12 +93,16 @@ cannot be fitted, the action still succeeds and reports that text may be hidden.
 - Only the worksheet you pick is read. Other sheets in the same workbook can be
   as large as you like.
 - To protect Revit from broken or deliberately crafted files, a workbook is
-  refused **before it is read** if it is bigger than 128 MB, or if its contents
-  are far outside what Excel itself produces (for example a cell with more than
-  32,767 characters, or coordinates beyond Excel's own grid). The message
-  starts with *"The workbook exceeds the Excel Schedule Link safety limit
-  for…"* and names the limit. Real project workbooks are well within these
-  limits.
+  refused **before it is read** if it is bigger than 128 MB. That case says
+  **The workbook is too large (… MB; the limit is 128 MB).** Use a smaller
+  workbook or split it into smaller files.
+- Other whole-workbook safety limits produce **The workbook is too large or too
+  complex for Excel Schedule Link. Use a smaller workbook.** A smaller linked
+  cell range does not change those limits; use a smaller workbook. The message
+  includes a `Details:` line naming the exceeded limit.
+- Coordinates beyond Excel's own grid produce **The workbook may be damaged.**
+  If you trust the file, open it in Excel and save it again. Real project
+  workbooks are normally within these limits.
 
 ## Workbooks on a network server
 
@@ -119,7 +123,7 @@ For a network path that starts with `\\` (for example
   not in the Revit model. A model you receive from someone else can never
   approve a server for you.
 - Until you approve a server, Link Manager shows its links as
-  `Network - not approved` and does not contact the server at all.
+  `Server not allowed yet` and does not contact the server at all.
 - Approved servers are listed in `%AppData%\ExcelScheduleLink\ui-settings.txt`
   on the line that starts with `ApprovedNetworkServers=`. To withdraw an
   approval, close Revit and remove the server name from that line.
@@ -156,7 +160,7 @@ This opens a dialog that lists every column:
 | **Fit Content** | Redistributes the current candidate total using the displayed text when that total is within the supported total-width range. Outside that range, it uses all-minimum or all-maximum column widths and warns that the total cannot be kept. Numbers and reference-like values are protected when possible; other text may wrap. Short merged cells and protected values that cannot stay on one line are reported. |
 | **Distribute Evenly** | Gives every column the same width from the current candidate total. The total is kept when each equal share is within 30.5 to 609.6 mm (1.20 to 24.00 in); otherwise every column is set to that limit and the total changes. |
 | **Restore Excel Widths** | Reads the current worksheet and applies the widths it has **now**. |
-| **Table width / Fit to Total** | Shows the total in mm or inches. Fit Content preserves the current candidate total within the supported total-width range; outside that range it falls back to all-minimum or all-maximum widths and warns that the total cannot be kept. Fit to Total is the explicit way to widen or otherwise choose a new total. |
+| **Table width / Fit to Total** | Shows the current total in mm or inches until you type your own number. Your number stays until you clear the box or close the dialog. Fit Content preserves the current candidate total within the supported total-width range; outside that range it falls back to all-minimum or all-maximum widths and warns that the total cannot be kept. Fit to Total is the explicit way to widen or otherwise choose a new total. |
 | **Reload policies** | Choose separately whether column widths are kept or recalculated from Excel, and whether row heights are fitted to text or kept. |
 
 Fit Content, Distribute Evenly and Restore Excel Widths change candidates only.
@@ -164,13 +168,19 @@ Nothing changes in the model until you press one of these buttons:
 
 - **Apply** — applies the widths and keeps the dialog open, so you can try
   another layout.
-- **Apply & Close** — applies and closes.
+- **Apply & Close** — applies the widths, then closes.
 - **Open Schedule View** — jumps to the schedule view (asks first what to do
   with changes you have not applied).
 - **Close** — closes; asks first if you have changes you have not applied.
 
 Widths are applied all together or not at all. If one column cannot be set,
 nothing changes and the column is named in the message.
+
+If the widths cannot be applied, or you cancel a confirmation, the dialog stays
+open and keeps the widths you entered. This is also true when you choose to
+apply them while closing the dialog or opening the schedule view.
+
+The one exception is a regeneration failure in Revit, which closes the dialog.
 
 If a typed value is not a number, the cell is marked and the status line at the
 bottom explains the problem and the allowed range. Apply waits until the marked
@@ -184,16 +194,17 @@ With **Fit rows to text on reload**, the add-in sets every header-row height to
 fit the displayed text on the initial Link, every Reload, and every Column Widths
 Apply, including the ribbon Quick Layout tools. Fitting can shorten a previously
 tall row as well as enlarge a short one. If a fitted row cannot be retained, the
-action still succeeds and says **Text may be hidden in N row(s): the rows could
-not be fitted to their text.** If fitting measurements are unavailable, it says
-that rows could not be fitted because measurements were unavailable and asks you
-to check for hidden text.
+action still succeeds and says **Text may be hidden in N row(s). Check them on
+the sheet, and make the rows taller if needed.** If fitting measurements are
+unavailable, it says **Row heights could not be adjusted to the text. Check the
+sheet for hidden text.**
 
 With **Keep current row heights**, text fitting is disabled. Apply leaves the
 current row heights alone. During Reload, the add-in restores the captured row
 heights where Revit allows; if it cannot keep a saved height, the reload reports
-**Revit did not keep the saved height for N row(s).** Wrapped text may still be
-hidden; choose Fit rows to text and apply, or adjust the row heights yourself.
+**The saved height could not be used for N row(s). Check them on the sheet.**
+Wrapped text may still be hidden; choose Fit rows to text and apply, or adjust
+the row heights yourself.
 Revit's own drag operation does not trigger fitting until the next add-in Apply
 or Reload.
 
@@ -209,8 +220,8 @@ Fit Content is a width preview, so it does not set row heights until Apply. It
 preserves the current candidate total only within the supported total-width
 range. If the total is below or above that range, all columns use the minimum or
 maximum supported width, and the status warns that keeping the total is not
-possible; the resulting total is shown. Its comfortable-width figure is an
-estimate and may be marked **(limited estimate)** when long text or maximum
+possible; the resulting total is shown. Its suggested table-width figure is an
+estimate and may be marked **(rough estimate)** when long text or maximum
 column widths cap the calculation. It never shrinks, truncates or splits the
 text. Inspect the result on the sheet, especially for merged cells and long
 text.
@@ -242,31 +253,36 @@ action.
   policies unchanged.
 - Fit Content preserves the current total within the supported total-width
   range. If the total is outside that range, it uses all-minimum or all-maximum
-  widths and warns that the total cannot be kept. If the estimate says more
-  width is comfortable, enter the displayed value under **Table width** and
+  widths and warns that the total cannot be kept. If the suggested table width
+  is larger than the current table, enter that value under **Table width** and
   press **Fit to Total** to choose a wider supported total explicitly.
 
 Changed widths are limited to roughly 1.2–24 inches per column, so very long
-text may still wrap. A long title across the whole table can show **(limited
+text may still wrap. A long title across the whole table can show **(rough
 estimate)** rather than a merged-cell shortage because the estimate caps very
 long text.
 
 ## Reloading after Excel changes
 
 1. Save the workbook in Excel. It can stay open.
-2. Open the linked schedule view, or select it in the Project Browser.
+2. Open the linked schedule view, or select it in the Project Browser. If one
+   linked schedule is open and you select another in the Project Browser, the
+   selected one is reloaded. To reload the open one, click inside its view first.
 3. On the **Excel Schedule Link** tab, click **Reload Link**.
 
-The result message tells you what happened: the workbook had not changed, or
-the changed workbook was reloaded after you confirmed it. Sheet placements are
-kept, and nothing is duplicated. If the rendered column count changed, the
+The result says **"The workbook has not changed since it was last loaded."** or
+**"The table was updated from the changed workbook."** A link without an earlier
+fingerprint says **"From now on, a confirmation will appear before reloading if
+the workbook has changed."** Sheet placements are kept, and nothing is
+duplicated. If the rendered column count changed, the
 message gives a limited hint to inspect the widths and try Fit Content or Restore
 Excel Widths. A fixed range, a same-count substitution, or a capped 50-column
 render can change the content without producing that hint.
 
 If the workbook cannot be found at its saved path or next to the model where it
 was found before, the reload says so and changes nothing. Put the file back, or
-link the new location.
+link the new location. For a schedule known to be unsafe, the add-in offers
+**Rebuild from current table** instead; see [Repairing](#repairing).
 
 ### When the workbook looks different
 
@@ -276,17 +292,17 @@ Each link remembers a fingerprint (SHA-256) of the workbook it last read.
   another user created the link (or Revit cannot tell who did) and its saved
   column policy recalculates widths from Excel, the independent width-risk check
   still asks for confirmation. Reload all skips that link instead of asking.
-- **Different, and you created the link:** you get a normal "the workbook has
-  changed — reload?" question.
+- **Different, and you created the link:** the confirmation says
+  **"The workbook has changed. Reload the schedule?"**
 - **Different, and someone else created the link (or Revit cannot tell who):**
-  the question is stricter. **Cancel and locate the intended workbook** is the
-  default. Choose **Reload this resolved workbook** only if you are sure it is
+  the question is stricter. **Cancel** is the default. Choose
+  **Reload from this workbook** only if you are sure it is
   the right file. This catches the case where the same path on your computer
   points to a different file than on a colleague's computer.
 
 **Reload all** never answers these questions for you. Links that need a
-decision are skipped and listed as **Confirmation required**, separately from
-missing or failed links.
+decision are skipped and listed as **Skipped, needs your confirmation**,
+separately from missing or failed links.
 
 When the workbook bytes match, Reload all may process a link created by another
 user if its saved column policy is Keep. For a link created by another user, or
@@ -301,10 +317,11 @@ shows a short reminder once per Revit session. It does not block anything.
 ### Links made with older versions
 
 Links made with Excel Schedule Link versions before 0.9.1 appear in Link
-Manager as **Legacy / identity unknown**. The first time you reload or apply a
+Manager as **Confirm on reload** when their workbook is found. The first time you reload or apply a
 layout to such a link, the add-in asks before upgrading it.
-After the upgrade, older versions of the add-in can no longer reload or manage
-that link (the table itself stays visible). Cancel leaves everything as it was.
+After the upgrade, older versions of Excel Schedule Link can no longer reload
+this schedule or change its column widths. The table itself stays visible.
+If you cancel, this schedule will not be changed.
 
 ## Unsafe schedule styles
 
@@ -322,33 +339,39 @@ header cells per schedule. Anything beyond these limits is shown as
 `Not checked - do not open`.
 
 If unsafe schedules are found in an editable model, you see
-**Unsafe Excel-linked schedule styles were found.** with a list of schedules:
+**Some Excel-linked schedules may close Revit if you open them.** with a list of
+schedules:
 
 - **Do not open the listed views** from the Project Browser until they are
   repaired. The add-in cannot stop Revit's Project Browser from opening them.
 - **Review repairs now** takes you through the schedules one by one. Choose
   **Reload from workbook** to repair, or **Skip this schedule**.
 - **Not now** (the default), **Cancel**, or closing the dialog changes nothing.
-  You can repair later from Link Manager.
+  To repair them later, open Link Manager and click **Check and repair...**.
 
-A read-only model, or one with schedules marked `Not checked`, gets a message
-without repair choices. Open an editable copy, or use **Check and repair...**
-in Link Manager.
+A read-only model gets a message without repair choices; open an editable copy to
+repair it. If schedules are marked `Not checked` but none is found unsafe, the
+message also has no repair choices; use **Check and repair...** in Link Manager.
 
 ### Repairing
 
 - **Reload from workbook** is the normal repair. It keeps the schedule, its
   name and its sheet placements, and shows the usual confirmations. If the
-  repaired table passes the check, the result says **Unsafe cell styles were
-  repaired.**
-- **Reload all** also reloads unsafe links under the same rules, never asks
-  per-link questions, and reports **Repaired: n**.
+  repaired table passes the check, the result says **The schedule was repaired
+  and is now safe to open.**
+- **Reload all** also reloads unsafe links under the same rules. It skips
+  schedules needing confirmation, but it may ask for permission to access a
+  network server. The summary reports **Repaired: n**.
 - **Rebuild from current table** is offered when one unsafe schedule's workbook
-  cannot be found or read, or when you cancel the network-server approval for
-  it. It rebuilds the schedule from the text and layout
-  already stored in Revit, without Excel. Cell-specific formatting is replaced
-  by the schedule's Appearance settings. You confirm it every time, and
-  Reload all never uses it.
+  cannot be found or read, including when you cancel the network-server
+  approval for it. It rebuilds the schedule from the text and layout
+  already stored in Revit, without Excel. Formatting set on individual cells
+  may be lost. If the rebuilt table passes the check, the result says that the
+  schedule **was rebuilt and is now safe to open. It was not updated from
+  Excel.** You confirm it every time, and Reload all never uses it.
+- **Check and repair...** and **Review repairs now** do not show these two
+  results for each schedule. One summary at the end counts them as **Repaired
+  from workbook: n** and **Rebuilt from current table: n**.
 
 ### What the add-in will not do
 
@@ -365,15 +388,15 @@ in Link Manager.
 
 ## When something fails
 
-- If the workbook cannot be read, nothing in the model is touched.
-- If a failure occurs while a model-mutation transaction is open, the add-in
-  attempts to roll it back. It says the change was rolled back **only when
-  Revit confirms it**. Otherwise it says **Rollback completion could not be
-  verified.** A reload or repair can also fail a final integrity check after its
-  mutation has committed; that check can leave the committed change in the
-  model and is not a transaction rollback. If rollback cannot be verified, or
-  if Revit reports a regeneration failure, **close the model without saving**
-  and open it again before you continue.
+- If the workbook cannot be read, nothing in the model is touched, unless you
+  choose **Rebuild from current table** for an unsafe schedule.
+- If a failure occurs while the add-in is changing the model, it attempts to
+  undo the whole change. If Revit confirms that, the message says **Nothing was
+  changed.** Otherwise it says **Some changes may remain in the model. Close the
+  model without saving, then open it again.** Do that before you continue. (A
+  regeneration failure has its own message; see the next bullet.) A reload or
+  repair can also fail a final integrity check after its change was completed.
+  That change then stays in the model; it is not undone.
 - If Revit reports a regeneration failure, the add-in stops work for that
   document session. It does not keep checking, reloading, repairing, or reading
   the document automatically after the failure. A change that had already
@@ -388,17 +411,19 @@ your links.
 
 ![Link Manager](images/link-manager.png)
 
-- You see every linked schedule with its worksheet, range, source path and
+- You see every linked schedule with its worksheet, range, workbook path and
   **Status**:
-  - `Protected` — the link has a workbook fingerprint.
-  - `Protected / identity unknown` — the first fingerprint is still pending.
-  - `Legacy / identity unknown` — made with an older version and not upgraded.
-  - `Missing` — the workbook cannot be found.
-  - `Network - not approved` — the workbook is on a network server you have not
+  - `Workbook found` — the workbook was found, and the link has a fingerprint of
+    it. This does not tell you whether the workbook has changed.
+  - `Confirm on reload` — the workbook was found, but the link has no
+    fingerprint yet, for example because it was made with an older version. The
+    next reload asks before it continues.
+  - `Workbook not found` — the workbook cannot be found.
+  - `Server not allowed yet` — the workbook is on a network server you have not
     approved yet. See [Workbooks on a network server](#workbooks-on-a-network-server).
-  - `Invalid workbook path` — the saved path cannot be a usable `.xlsx` location.
+  - `Location cannot be used` — the saved path cannot be a usable `.xlsx` location.
     The add-in does not try to open it. Create a new link.
-- **Integrity** shows `Safe`, `Unsafe - reload required` or
+- **Safety** shows `Safe`, `Unsafe - do not open` or
   `Not checked - do not open`. **Check and repair...** checks up to 256
   schedules and lets you approve each repair. See
   [Unsafe schedule styles](#unsafe-schedule-styles).

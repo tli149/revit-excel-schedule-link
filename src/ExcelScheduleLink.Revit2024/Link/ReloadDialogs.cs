@@ -19,6 +19,7 @@ namespace ExcelScheduleLink.Revit2024.Link
         public string ResolvedPath = string.Empty;
         public bool IsLegacy;
         public bool WidthWarning;
+        public bool KnownUnsafeBeforeReload;
         public bool IsLayoutSource;
     }
 
@@ -55,7 +56,8 @@ namespace ExcelScheduleLink.Revit2024.Link
                     WorksharingAdvisory.ShowIfNeeded(doc);
                     return ShowCommandDialog(
                         UserMessages.ReloadChangedInstruction,
-                        UserMessages.ReloadChangedContent(context.ResolvedPath),
+                        UserMessages.ReloadChangedContent(
+                            context.ResolvedPath, context.ScheduleName),
                         UserMessages.ReloadContinue,
                         UserMessages.ReloadContinueHint,
                         false);
@@ -82,13 +84,8 @@ namespace ExcelScheduleLink.Revit2024.Link
         /// <summary>Consent used by settings-only and non-source-reading layout actions.</summary>
         public static bool ConfirmLegacyMigration(Document doc, string scheduleName)
         {
-            bool mergeAdvisory = WorksharingAdvisory.ShouldMerge(doc);
-            string content = UserMessages.LegacyMigrationContent(scheduleName);
-            if (mergeAdvisory)
-            {
-                content += "\n\n" + UserMessages.WorksharingAdvisorySentence;
-                WorksharingAdvisory.MarkShown(doc);
-            }
+            string content = AppendWorksharingAdvisory(
+                doc, UserMessages.LegacyMigrationContent(scheduleName));
             return ShowCommandDialog(
                 UserMessages.LegacyMigrationInstruction,
                 content,
@@ -105,7 +102,6 @@ namespace ExcelScheduleLink.Revit2024.Link
                 return true;
             }
 
-            bool mergeAdvisory = WorksharingAdvisory.ShouldMerge(doc);
             string content;
             string instruction;
             if (context.Identity == SourceIdentityState.Unknown)
@@ -125,11 +121,7 @@ namespace ExcelScheduleLink.Revit2024.Link
                         || context.CreatorRelation == CreatorRelation.Unavailable);
             }
 
-            if (mergeAdvisory)
-            {
-                content += "\n\n" + UserMessages.WorksharingAdvisorySentence;
-                WorksharingAdvisory.MarkShown(doc);
-            }
+            content = AppendWorksharingAdvisory(doc, content);
             return ShowCommandDialog(
                 instruction,
                 content,
@@ -141,14 +133,11 @@ namespace ExcelScheduleLink.Revit2024.Link
         private static bool ShowUnknownDialog(
             Document doc, ReloadPromptContext context, bool strong)
         {
-            bool mergeAdvisory = WorksharingAdvisory.ShouldMerge(doc);
             string content = UserMessages.ReloadUnknownContent(
-                context.ResolvedPath, context.Creator, context.IsLegacy, strong);
-            if (mergeAdvisory)
-            {
-                content += "\n\n" + UserMessages.WorksharingAdvisorySentence;
-                WorksharingAdvisory.MarkShown(doc);
-            }
+                context.ResolvedPath, context.ScheduleName, context.Creator,
+                context.IsLegacy, strong, context.WidthWarning,
+                context.KnownUnsafeBeforeReload);
+            content = AppendWorksharingAdvisory(doc, content);
             return ShowCommandDialog(
                 UserMessages.ReloadUnknownInstruction,
                 content,
@@ -159,19 +148,10 @@ namespace ExcelScheduleLink.Revit2024.Link
 
         private static bool ShowStrongDialog(Document doc, ReloadPromptContext context)
         {
-            bool mergeAdvisory = WorksharingAdvisory.ShouldMerge(doc);
             string content = UserMessages.ReloadStrongContent(
-                context.ResolvedPath, context.Creator);
-            if (context.WidthWarning)
-            {
-                content += "\n\n" + UserMessages.ReloadWidthWarningContent(
-                    context.Creator);
-            }
-            if (mergeAdvisory)
-            {
-                content += "\n\n" + UserMessages.WorksharingAdvisorySentence;
-                WorksharingAdvisory.MarkShown(doc);
-            }
+                context.ResolvedPath, context.ScheduleName, context.Creator,
+                context.WidthWarning, context.KnownUnsafeBeforeReload);
+            content = AppendWorksharingAdvisory(doc, content);
             return ShowCommandDialog(
                 UserMessages.ReloadStrongInstruction,
                 content,
@@ -182,13 +162,10 @@ namespace ExcelScheduleLink.Revit2024.Link
 
         private static bool ShowWidthDialog(Document doc, ReloadPromptContext context)
         {
-            bool mergeAdvisory = WorksharingAdvisory.ShouldMerge(doc);
-            string content = UserMessages.ReloadWidthWarningContent(context.Creator);
-            if (mergeAdvisory)
-            {
-                content += "\n\n" + UserMessages.WorksharingAdvisorySentence;
-                WorksharingAdvisory.MarkShown(doc);
-            }
+            string content = UserMessages.ReloadWidthWarningContent(
+                context.Creator, context.ScheduleName,
+                context.KnownUnsafeBeforeReload);
+            content = AppendWorksharingAdvisory(doc, content);
             return ShowCommandDialog(
                 UserMessages.ReloadWidthWarningInstruction,
                 content,
@@ -197,11 +174,23 @@ namespace ExcelScheduleLink.Revit2024.Link
                 true);
         }
 
+        private static string AppendWorksharingAdvisory(Document doc, string content)
+        {
+            if (!WorksharingAdvisory.ShouldMerge(doc))
+            {
+                return content;
+            }
+
+            content += "\n\n" + WorksharingAdvisory.ShortContent();
+            WorksharingAdvisory.MarkShown(doc);
+            return content;
+        }
+
         private static bool ShowCommandDialog(
             string instruction, string content, string command, string hint,
             bool cancelDefault)
         {
-            TaskDialog dialog = new TaskDialog(UserMessages.DialogTitle);
+            TaskDialog dialog = ProductDialog.Create(UserMessages.DialogTitle);
             dialog.MainInstruction = instruction;
             dialog.MainContent = content;
             dialog.AllowCancellation = true;

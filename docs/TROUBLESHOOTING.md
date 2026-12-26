@@ -41,14 +41,14 @@ you extract it.
 **Symptom:** the script window closes right away, PowerShell says running
 scripts is disabled, or SmartScreen warns about an unknown publisher.
 
-**Cause:** the 0.10.1 pilot files are not digitally signed, and your computer's
+**Cause:** the 0.11.0 pilot files are not digitally signed, and your computer's
 policy does not allow unsigned scripts from the internet.
 
 **Fix:** unblock the ZIP before extracting (see INSTALL.md, Step 1), then use
 the command-line version in INSTALL.md, Step 4. On a company computer, if it
 is still refused, ask your IT team — do not try to switch the policy off.
 
-## 4. "Failed to read the Excel workbook."
+## 4. "The Excel workbook could not be read."
 
 **Symptom:** linking or reloading shows this error. The model is unchanged.
 
@@ -58,11 +58,17 @@ is still refused, ask your IT team — do not try to switch the policy off.
 - Open it in Excel. If Excel shows a repair prompt, save a fresh copy and link
   that one.
 - Confirm that the worksheet is still in the workbook with the same name.
-- Does the message say *"exceeds the Excel Schedule Link safety limit"*? The
-  file is larger or stranger than the add-in accepts (for example over 128 MB).
-  Save a copy with just the sheet you need, or split the workbook, and link
-  that. Big worksheets on their own are fine — they are shown top-left, up to
-  500 × 50.
+- If the file is over 128 MB, the message says **The workbook is too large
+  (… MB; the limit is 128 MB).** Save a copy with just the sheet you need, or
+  split the workbook, and link that.
+- If the message says **The workbook is too large or too complex for Excel
+  Schedule Link. Use a smaller workbook.**, a whole-workbook safety limit was
+  exceeded. A smaller cell range will not help. Save a copy with just the sheet
+  you need, and link that. Big worksheets on their own are fine — they are shown
+  top-left, up to 500 × 50.
+- If the message says **The workbook may be damaged.** and Details names a row
+  or column outside Excel's grid, open the file in Excel and save it again if
+  you trust it.
 
 ## 5. Reload says "The linked workbook could not be found."
 
@@ -72,11 +78,11 @@ is still refused, ask your IT team — do not try to switch the policy off.
 
 **Fix:** put the file back where it was. The message shows the paths it tried.
 You can also create a new link to the new location. In Link Manager, the
-**Status** column shows which links are `Missing`.
+**Status** column shows which links are `Workbook not found`.
 
-## 6. A network workbook is "not approved"
+## 6. A network workbook shows "Server not allowed yet"
 
-**Symptom:** Link Manager shows `Network - not approved`, or you are asked
+**Symptom:** Link Manager shows `Server not allowed yet`, or you are asked
 **"Allow access to \\server?"**.
 
 **Cause:** the add-in asks before it contacts a network server for the first
@@ -86,7 +92,7 @@ time. See [USER_GUIDE.md](USER_GUIDE.md#workbooks-on-a-network-server).
 the server, choose **Allow access**. If you do not recognize it, choose
 **Cancel** and check with whoever sent you the model.
 
-`Invalid workbook path` means the saved path cannot be a valid `.xlsx`
+`Location cannot be used` means the saved path cannot be a valid `.xlsx`
 location. Create a new link to the right file.
 
 ## 7. Columns are too narrow or too wide
@@ -106,8 +112,8 @@ location. Create a new link to the right file.
   status line at the bottom explains the problem and the range. Apply is blocked
   until the value is corrected.
 - To keep widths on reload, choose **Keep these widths on reload** in Column
-  Widths. New links keep their current widths by default; existing links retain
-  their saved policies and factors.
+  Widths and click **Apply**. New links keep their current widths by default;
+  existing links retain their saved policies and factors.
 
 ## 8. Text is wrapped or hidden after a width change
 
@@ -117,13 +123,14 @@ location. Create a new link to the right file.
   because text wraps.
 - **Keep current row heights on reload** disables text fitting. Apply leaves the
   current heights alone; Reload restores captured heights where possible and
-  reports **Revit did not keep the saved height for N row(s).** Wrapped text may
-  be hidden. Choose Fit rows to text and apply, or adjust the row heights
-  yourself.
+  reports **The saved height could not be used for N row(s). Check them on the
+  sheet.** Wrapped text may be hidden. Choose Fit rows to text and apply, or
+  adjust the row heights yourself.
 - If a known set of rows cannot be fitted, the action still succeeds and reports
-  **Text may be hidden in N row(s): the rows could not be fitted to their text.**
-  If fitting measurements are unavailable, it says that rows could not be fitted
-  because measurements were unavailable and asks you to check for hidden text.
+  **Text may be hidden in N row(s). Check them on the sheet, and make the rows
+  taller if needed.**
+  If fitting measurements are unavailable, it says **Row heights could not be
+  adjusted to the text. Check the sheet for hidden text.**
   These are warnings about visibility, not proof that all text is visible. Check
   the view, sheet and exported PDF.
 - The fitted values are estimates calibrated on screen at 150% with Arial. Very
@@ -173,7 +180,7 @@ The dropdown lists every sheet in the workbook you picked. If one is missing,
 you may not have saved the workbook after adding the sheet, or you may have
 picked a different file. Save in Excel and try again.
 
-## 14. Revit closed when I opened a linked schedule, or you see "Unsafe Excel-linked schedule styles were found."
+## 14. Revit closed when I opened a linked schedule, or you see "Some Excel-linked schedules may close Revit if you open them."
 
 **Cause:** a version before 0.9.2 saved this table with cells that have no cell
 style. Opening that schedule view can close Revit 2024. The Revit journal may
@@ -186,8 +193,9 @@ contain `NULL pStyle for cell in initCellStyle()`.
    **Check and repair...**.
 3. For each schedule, choose **Reload from workbook**. If the workbook cannot be
    found or read, choose **Rebuild from current table** to rebuild it from the
-   table already stored in Revit.
-4. Check that the schedule now shows `Safe` in Link Manager's **Integrity**
+   table already stored in Revit. This option is also offered if you cancel
+   approval to access the workbook's network server.
+4. Check that the schedule now shows `Safe` in Link Manager's **Safety**
    column, then open it. Do not open a schedule marked
    `Not checked - do not open`; run **Check and repair...** in an editable model
    first.
@@ -200,10 +208,11 @@ automatic work for that document session after this failure. Any change that
 had already completed before the failure remains; the failed action is not
 treated as successful. You see one add-in message, not a second Revit error box.
 
-## 15. The message says "Rollback completion could not be verified."
+## 15. The message says "Some changes may remain in the model."
 
-Revit did not confirm that the failed change was fully undone. Close the model
-**without saving**, open it again, and check the schedule before you continue.
+The message means Revit did not confirm that the failed change was fully undone.
+Close the model **without saving**, open it again, and check the schedule before
+you continue.
 
 ---
 
@@ -213,7 +222,7 @@ Open an issue on the project's GitHub page. Include:
 
 1. What you clicked and what you expected.
 2. The exact message text (a screenshot is fine).
-3. Your Revit 2024 build (Help → About) and the add-in version (0.10.1).
+3. Your Revit 2024 build (Help → About) and the add-in version (0.11.0).
 4. For "nothing happens" problems: the relevant lines of the newest journal
    file from `%LOCALAPPDATA%\Autodesk\Revit\Autodesk Revit 2024\Journals\`.
 

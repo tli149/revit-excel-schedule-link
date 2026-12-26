@@ -94,9 +94,15 @@ namespace ExcelScheduleLink.Revit2024.Link
             }
 
             MarkShown(doc);
-            TaskDialog.Show(UserMessages.DialogTitle,
+            ProductDialog.Show(UserMessages.DialogTitle,
                 UserMessages.WorksharingAdvisoryInstruction + "\n\n"
                 + UserMessages.WorksharingAdvisoryContent);
+        }
+
+        public static string ShortContent()
+        {
+            return UserMessages.WorksharingAdvisoryInstruction + " "
+                + UserMessages.WorksharingAdvisorySharedLocationParagraph;
         }
 
         private static bool HasShown(Document doc)

@@ -122,7 +122,7 @@ namespace ExcelScheduleLink.Revit2024.Link
         {
             try
             {
-                TaskDialog.Show(UserMessages.DialogTitle, UserMessages.RegenerationFailure);
+                ProductDialog.Show(UserMessages.DialogTitle, UserMessages.RegenerationFailure);
                 return true;
             }
             catch (Exception)

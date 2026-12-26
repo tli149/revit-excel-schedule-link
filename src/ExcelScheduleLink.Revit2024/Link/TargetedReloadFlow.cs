@@ -13,6 +13,7 @@ namespace ExcelScheduleLink.Revit2024.Link
         public StyleIntegrityResult After;
         public bool MutationSucceeded;
         public bool FinalHealthy;
+        public string ScheduleName;
     }
 
     /// <summary>
@@ -26,20 +27,30 @@ namespace ExcelScheduleLink.Revit2024.Link
         /// dispatched to the current-table fallback, TryFallback has put the
         /// workbook reason in its offer or refusal details and reported any
         /// failure, or the user cancelled, so the original workbook outcome is
-        /// not shown again. Final-qualification warnings and fatal reporting
+        /// not shown again; only a rebuild that passed the final check is
+        /// reported here. Final-qualification warnings and fatal reporting
         /// keep their existing handling.
         /// </summary>
         public static void ShowReloadOutcome(
             TargetedReloadFlowResult flow, string title)
         {
-            if (flow == null || flow.FallbackOffered)
+            if (flow == null)
             {
+                return;
+            }
+            if (flow.FallbackOffered)
+            {
+                if (flow.Fallback != null && flow.Fallback.Success && flow.FinalHealthy)
+                {
+                    ProductDialog.Show(title,
+                        UserMessages.RebuiltScheduleSafe(flow.ScheduleName));
+                }
                 return;
             }
             string text = UserMessages.ReloadOutcomeMessage(flow.Reload);
             if (!string.IsNullOrEmpty(text))
             {
-                TaskDialog.Show(title, text);
+                ProductDialog.Show(title, text);
             }
         }
 
@@ -51,6 +62,7 @@ namespace ExcelScheduleLink.Revit2024.Link
             bool rescanAfterUnsuccessfulFallback = true)
         {
             TargetedReloadFlowResult result = new TargetedReloadFlowResult();
+            result.ScheduleName = schedule == null ? string.Empty : schedule.Name;
             result.Reload = ReloadService.Reload(
                 doc, schedule, scope, priorHint);
             if (result.Reload.IsFatalRegenerationFailure)

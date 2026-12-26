@@ -27,14 +27,14 @@ namespace ExcelScheduleLink.Revit2024.Commands
             UIDocument uidoc = uiapp.ActiveUIDocument;
             if (uidoc == null)
             {
-                TaskDialog.Show(UserMessages.DialogTitle, UserMessages.NoActiveDocument);
+                ProductDialog.Show(UserMessages.DialogTitle, UserMessages.NoActiveDocument);
                 return Result.Cancelled;
             }
 
             ViewSchedule schedule = LinkedScheduleFinder.PickTarget(uidoc);
             if (schedule == null)
             {
-                TaskDialog.Show(UserMessages.DialogTitle, UserMessages.ReloadNoTarget);
+                ProductDialog.Show(UserMessages.DialogTitle, UserMessages.ReloadNoTarget);
                 return Result.Cancelled;
             }
 
@@ -47,7 +47,7 @@ namespace ExcelScheduleLink.Revit2024.Commands
             {
                 if (flow.Reload.IsFatalRegenerationFailure)
                 {
-                    TaskDialog.Show(UserMessages.DialogTitle, flow.Reload.Detail);
+                    ProductDialog.Show(UserMessages.DialogTitle, flow.Reload.Detail);
                 }
                 // A fatal in the fallback was already shown by
                 // ScheduleRepairCoordinator.TryFallback.
@@ -58,13 +58,14 @@ namespace ExcelScheduleLink.Revit2024.Commands
                 && flow.Fallback.Success;
             if (flow.MutationSucceeded && !flow.FinalHealthy)
             {
-                TaskDialog.Show(UserMessages.DialogTitle,
-                    UserMessages.FallbackPostRepairFailed);
+                ProductDialog.Show(UserMessages.DialogTitle,
+                    UserMessages.PostChangeStyleCheckNotHealthy);
                 return Result.Failed;
             }
 
             if (fallbackSucceeded)
             {
+                TargetedReloadFlow.ShowReloadOutcome(flow, UserMessages.DialogTitle);
                 return Result.Succeeded;
             }
 
@@ -94,7 +95,7 @@ namespace ExcelScheduleLink.Revit2024.Commands
                     return Result.Failed;
 
                 default:
-                    TaskDialog.Show(UserMessages.DialogTitle, UserMessages.ReloadNoTarget);
+                    ProductDialog.Show(UserMessages.DialogTitle, UserMessages.ReloadNoTarget);
                     return Result.Cancelled;
             }
         }

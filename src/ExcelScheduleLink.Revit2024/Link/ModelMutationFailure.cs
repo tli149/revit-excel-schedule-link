@@ -17,7 +17,7 @@ namespace ExcelScheduleLink.Revit2024.Link
             ModelMutationResult<T> result,
             ModelMutationOperation operation,
             string scheduleName = null,
-            string failedAt = null)
+            string failureHeader = null)
         {
             if (result == null)
             {
@@ -49,13 +49,13 @@ namespace ExcelScheduleLink.Revit2024.Link
                 if (ScheduleIntegrityFlowDecisions.MayQueryOwnershipAfterReloadFailure(
                     observation))
                 {
-                    message = UserMessages.MutationStartWithoutModelChanges(
-                        operation, status, null);
+                    message = UserMessages.MutationStartFailure(
+                        operation, status, null, true);
                 }
                 else
                 {
-                    message = UserMessages.MutationStartWithRollback(
-                        operation, status, rollbackVerified, null);
+                    message = UserMessages.MutationStartFailure(
+                        operation, status, null, false);
                 }
             }
             else if (result.Status == ModelMutationStatus.StartThrew)
@@ -65,26 +65,26 @@ namespace ExcelScheduleLink.Revit2024.Link
                 if (ScheduleIntegrityFlowDecisions.MayQueryOwnershipAfterReloadFailure(
                     observation))
                 {
-                    message = UserMessages.MutationStartWithoutModelChanges(
-                        operation, string.Empty, cause);
+                    message = UserMessages.MutationStartFailure(
+                        operation, string.Empty, cause, true);
                 }
                 else
                 {
-                    message = UserMessages.MutationStartWithRollback(
-                        operation, string.Empty, rollbackVerified, cause);
+                    message = UserMessages.MutationStartFailure(
+                        operation, string.Empty, cause, false);
                 }
             }
             else if (result.Status == ModelMutationStatus.Aborted)
             {
                 message = UserMessages.MutationRolledBackFailure(
-                    operation, result.AbortReason, rollbackVerified, failedAt);
+                    operation, result.AbortReason, rollbackVerified, failureHeader);
             }
             else if (result.Status == ModelMutationStatus.CommitNotCommitted)
             {
                 string status = result.CommitStatus.HasValue
                     ? result.CommitStatus.Value.ToString() : string.Empty;
                 message = UserMessages.MutationCommitNotCompleted(
-                    operation, status, rollbackVerified, failedAt);
+                    operation, status, rollbackVerified, failureHeader);
             }
             else if (result.Status == ModelMutationStatus.Failed
                 && result.Exception is UnsafeScheduleStyleException)
@@ -97,7 +97,7 @@ namespace ExcelScheduleLink.Revit2024.Link
                 string cause = result.Exception == null
                     ? string.Empty : result.Exception.Message;
                 message = UserMessages.MutationRolledBackFailure(
-                    operation, cause, rollbackVerified, failedAt);
+                    operation, cause, rollbackVerified, failureHeader);
             }
 
             return new ModelMutationFailure
