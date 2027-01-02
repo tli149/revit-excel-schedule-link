@@ -1,7 +1,7 @@
 # Excel Schedule Link 0.11.0 (Pilot) — for Autodesk Revit 2024
 
-This package shows an Excel worksheet inside Revit as a schedule view and lets
-you reload it with one click when the workbook changes.
+Show an Excel table in Revit as a schedule view. When the workbook changes,
+reload the table to update it.
 
 **Before you install**
 

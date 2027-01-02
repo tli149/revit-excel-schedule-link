@@ -1,94 +1,99 @@
 # Excel Schedule Link for Revit 2024
 
-When vendors and subcontractors sent product schedules in Excel, such as door
-hardware, fixtures, or equipment lists, I had to turn each file into a PDF and
-link it into Revit. That was a pain, so I built this to draw the Excel table
-directly in Revit. You can show an Excel worksheet inside Revit as a schedule
-view and update it with one click when the workbook changes.
+Show an Excel table in Revit as a schedule view. When the workbook changes,
+reload the table to update it.
+
+Use it for schedules, equipment lists, area tables or load calculations that you
+keep in Excel and need on your Revit sheets.
 
 ![An Excel worksheet and the same table as a Revit 2024 schedule view](docs/images/excel-to-revit.png)
 
-> **Status: Pilot (0.11.0).** Works with **Autodesk Revit 2024 only**. Try it on
-> a copy of a project first, keep backups, and check results before you save or
-> sync. This is a personal project maintained in spare time; there is no
-> guaranteed support.
+> **Pilot release (0.11.0), for Autodesk Revit 2024 only.** Try it on a copy of
+> your project first, and keep backups. Check the result before you save or sync.
+> I maintain this in my spare time, so I can't guarantee support.
 
-## What it does
+## Why I built it
 
-- **Link Excel** — choose an `.xlsx` file and a worksheet, with an optional cell
-  range. The first widths are calculated from Excel and the displayed text with
-  a fixed 1.5 factor; there is no scale question. You get a schedule view that
-  you can place on any sheet, print, and export to PDF.
-- **Reload** — edit and save the workbook, then click once to rebuild the table
-  in place. Sheet placements stay where they are.
-- **Keeps Excel's look for numbers** — you keep thousands separators,
-  percentages, dates, leading zeros, units like `12.3 A` or `1234 CFM`,
-  fractions, currency symbols, elapsed hours, and merged cells.
-- **Column Widths and row heights** — use Fit Content, Distribute Evenly, Restore
-  Excel Widths, Fit to Total, or enter exact widths in project units. With **Fit
-  rows to text on reload**, the add-in sets header-row heights on Link, Reload,
-  and every Column Widths Apply, including the ribbon Quick Layout tools. It can
-  make rows taller or shorter. **Keep current row heights** disables text
-  fitting; Apply leaves current heights alone, while Reload restores captured
-  heights where possible and reports rows Revit could not keep. Wrapped text may
-  still be hidden.
-- **Link Manager** — see every link in the model in one six-column register,
-  with workbook and safety status, reload controls, and repair controls. Layout
-  and reload policies are managed in Column Widths; Manager has no settings
-  editor.
-- **Read-only and careful** — the add-in never writes to your workbook. It can
-  read a file while it is open in Excel. Workbook-based actions read the needed
-  data before touching the model; Fit Content and Distribute use the current
-  rendered table, while Restore Excel Widths reads the linked worksheet. It
-  asks before contacting an unknown network server.
+Vendors and subcontractors sent me product schedules in Excel, such as door
+hardware, fixtures and equipment lists. I had to turn each file into a PDF and
+link it into Revit. That was a pain, so I built this to draw the Excel table
+directly in Revit.
+
+## What you can do
+
+- **Put an Excel table on your sheets.** Choose an `.xlsx` file and a worksheet,
+  or only a range of cells. You get a schedule view that you can place on sheets,
+  print and export to PDF.
+- **Update it when the workbook changes.** Save the workbook, open the schedule
+  in Revit, and click **Reload Link**. After you confirm, the table updates and
+  stays where you placed it on your sheets.
+- **Keep numbers the way Excel shows them.** This includes thousands separators,
+  percentages, dates, leading zeros, fractions and units such as `12.3 A`. Merged
+  cells stay merged. A few formats show as plain values. See
+  [what comes across from Excel](docs/USER_GUIDE.md#what-comes-across-from-excel).
+- **Set the column widths.** Fit them to the text, make them all equal, or type
+  exact widths. Row heights can fit the text too. Some wrapped text may still be
+  hidden, so check the sheet before you print.
+- **See all your links in one list.** **Link Manager** shows the workbook for
+  each schedule and whether it can be found. You can also reload and repair
+  schedules there.
+- **Keep your workbook as it is.** The add-in never changes your Excel file, and
+  you can leave the file open in Excel. If a model points to a network server you
+  haven't used before, you're asked before the add-in connects to it.
 
 ![Link Manager](docs/images/link-manager.png)
 
-Not included (yet): copying fonts, colors, borders or row heights from Excel,
-write-back to Excel, automatic reload on file change, `.xls`/`.csv`. Row heights
-can be estimated from displayed text by the add-in when Fit rows to text is
-selected; Excel's own row heights are not copied.
+## What it doesn't do
 
-## Who it is for
-
-Use it when you keep schedules, equipment lists, area tables, or load
-calculations in Excel and need them on Revit sheets.
+- **Copy Excel's look.** Fonts, colors, borders and row heights don't come
+  across. You can [style the table in Revit](docs/USER_GUIDE.md#styling-the-table)
+  instead.
+- **Change your Excel file.** Edits go one way, from Excel to Revit.
+- **Update by itself.** The table changes only when you reload it.
+- **Open `.xls` or `.csv` files.** Save them as `.xlsx` first.
+- **Show more than 500 rows × 50 columns in one table.** For a bigger worksheet,
+  link separate cell ranges as separate schedules.
 
 ## Install
 
-1. Go to **[Releases](../../releases)** and download
-   `ExcelScheduleLink_v0.11.0.zip` from **Assets**. The green **Code → Download ZIP**
-   button gives you the source code, not the add-in.
-2. Right-click the ZIP → **Properties** → tick **Unblock** → **OK**.
-3. Extract it and run `scripts\install-revit2024.ps1` (right-click → **Run
-   with PowerShell**) with Revit closed.
-4. Start Revit 2024 and look for the **Excel Schedule Link** ribbon tab.
+It takes about five minutes, and you don't need administrator rights.
 
-The files are **not digitally signed**, so Windows may warn you. Details,
-checksums and uninstalling: [docs/INSTALL.md](docs/INSTALL.md).
+1. Open **[Releases](../../releases)**. Under **Assets**, download
+   `ExcelScheduleLink_v0.11.0.zip`. Don't use the green **Code → Download ZIP**
+   button. It gives you the source code, not the add-in.
+2. Before you extract the ZIP, right-click it → **Properties** → tick
+   **Unblock** → **OK**. If you skip this, the add-in may not appear in Revit.
+   No **Unblock** box? Go to the next step.
+3. Extract the ZIP, and close Revit.
+4. In the extracted folder, right-click `scripts\install-revit2024.ps1` →
+   **Run with PowerShell**.
+5. Start Revit 2024. You'll see a new ribbon tab called **Excel Schedule Link**.
 
-## Documentation
+Windows may show a warning because the files are **not digitally signed**. The
+[installation guide](docs/INSTALL.md) explains the warnings, how to check your
+download, and how to uninstall.
 
-| Doc | For |
+## Guides
+
+| What you want to do | Where to look |
 |---|---|
-| [Quick Start](docs/QUICKSTART.md) | Install and link your first worksheet in five minutes |
-| [Installation](docs/INSTALL.md) | Installing, updating, uninstalling, Windows warnings |
-| [User Guide](docs/USER_GUIDE.md) | Every feature, limits, network workbooks, FAQ |
-| [Troubleshooting](docs/TROUBLESHOOTING.md) | Fixes by symptom, and how to report a problem |
-| [Pilot feedback](docs/PILOT_FEEDBACK.md) | Tell us how it went |
+| Install the add-in and link your first worksheet | [Quick Start](docs/QUICKSTART.md) |
+| Update, uninstall, or understand a Windows warning | [Installation](docs/INSTALL.md) |
+| Learn every feature and its limits | [User Guide](docs/USER_GUIDE.md) |
+| Fix a problem | [Troubleshooting](docs/TROUBLESHOOTING.md) |
 
 ## Feedback and contributing
 
-- **Bugs and ideas:** open an issue. Please do **not** attach client or project
-  files — see [Reporting a problem](docs/TROUBLESHOOTING.md#reporting-a-problem).
-- **Security issues:** report them privately — see [SECURITY.md](SECURITY.md).
-- **Pull requests:** start with a short discussion in an issue. See
-  [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Building from source
-
-If you are developing the add-in, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
-for building, testing, packaging and the architecture notes.
+- **Tried it?** Tell me how it went with the
+  [pilot feedback form](docs/PILOT_FEEDBACK.md).
+- **Found a bug, or have an idea?** Open an [issue](../../issues). Please do
+  **not** attach client or project files. See
+  [how to report a problem](docs/TROUBLESHOOTING.md#reporting-a-problem).
+- **Found a security problem?** Report it privately. See the
+  [security policy](SECURITY.md).
+- **Want to change the code?** Open an issue to discuss it first. See
+  [how to contribute](CONTRIBUTING.md) and the
+  [developer guide](docs/DEVELOPMENT.md).
 
 ## License and trademarks
 

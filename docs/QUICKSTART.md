@@ -1,8 +1,7 @@
 # Excel Schedule Link — Quick Start
 
-Excel Schedule Link puts an Excel worksheet inside Revit as a schedule view.
-Save the workbook, then reload the table with one click. That saves you from
-copy-paste.
+Excel Schedule Link shows an Excel table in Revit as a schedule view. When the
+workbook changes, reload the table to update it. No copy-paste needed.
 
 *Revit 2024 only. Installing takes about five minutes and needs no
 administrator rights.*
@@ -76,7 +75,8 @@ Revit schedule. It prints and exports to PDF normally.
 
 1. Edit and **save** the workbook in Excel. It can stay open.
 2. In Revit, open the linked schedule view.
-3. Click **Reload Link**. The table updates in place; your sheets do not need
+3. Click **Reload Link**. If the workbook has changed, confirm the reload. The
+   table updates in place; your sheets do not need
    any changes. New links keep their current column widths on later reloads;
    older links retain their saved reload policies and width factors.
 
